@@ -111,7 +111,7 @@ export default class HaloReply extends View {
     const where = a ? whereOf(a.address) : null;
 
     const item = (x, i) => h_flex().id(`w-${x.address}`).px(10).py(7).gap(8).items_start().rounded(6).cursor_pointer()
-      .when(i === this.at, (el) => el.bg(t.selected).border_l(2).border_color(t.blocked))
+      .when(i === this.at, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.at = i; this.loadScreen(cx); cx.notify(); })
       .child(div().mt(5).size(6).rounded(3).bg(t.blocked).flex_none())
@@ -130,11 +130,13 @@ export default class HaloReply extends View {
         cx.notify();
       })
       .child(h_flex().gap(8).items_center()
-        .child(div().w(2).h(12).bg(t.blocked))
-        .child(div().font_family(MONO).text_size(11).font_semibold().text_color(t.blocked).child(`WAITING ON YOU · ${list.length}`))
+        .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Waiting on you"))
+        .when(list.length > 0, (el) => el.child(div().font_family(MONO).text_size(12.5).text_color(t.blocked).child(String(list.length))))
         .child(div().flex_1())
         .child(div().font_family(MONO).text_size(9.5).text_color(t.dim).child("tab next · enter send · digit = option · ctrl+o open · esc")))
-      .when(list.length === 0, (el) => el.child(div().py(20).text_size(13).text_color(t.dim).child("Nobody is waiting on you.")))
+      .when(list.length === 0, (el) => el.child(v_flex().flex_1().items_center().justify_center().gap(4)
+        .child(div().text_size(14).text_color(t.muted).child("Nobody is waiting on you."))
+        .child(div().text_size(11.5).text_color(t.dim).child("Agents that ask something show up here. esc closes."))))
       .when(list.length > 0, (el) => el.child(h_flex().flex_1().min_h(0).gap(12).items_start()
         .child(v_flex().w(230).flex_none().gap(2).children(list.map(item)))
         .child(v_flex().flex_1().min_w(0).h_full().gap(10)

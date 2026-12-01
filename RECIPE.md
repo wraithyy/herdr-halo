@@ -17,31 +17,48 @@ blur on, own title bar with macOS traffic lights at 18,16.
 
 - **Sidebar** (280 px): brand row `HALO // AGENT CONSOLE` (46 px, drags the window). Below,
   `SPACES` with a waypoint button (only when the waypoint mod is installed) and `+`.
-  - Each space is a card: folder icon and name in 13.5 px semibold, branch, and a status mark.
-  - Under each space:
-    - its agents: the where-am-i goal or task, a "waiting on you" or "doing" line, then
-      `ACTIVE / WAITING / IDLE · CTX 23% · TTL 42m` in mono;
-    - a git line (`!23 ● failed`);
-    - a ports line (`:5173 vite`).
-  - Footer: `USAGE` with 5h and 7d segmented bars, their reset countdowns and session cost.
+  - Each space is a heading, not a box: folder glyph (accent when shown) and name in 14 px
+    semibold over a hairline (accent for the shown space), its branch only when shown. Its MR
+    (`!23` + pipeline glyph) and first port (`:5173 +1`) sit in the heading as small badges.
+    Worktree actions are in its right-click menu.
+  - Worktree spaces hang under their repo's space on a rail, named by their branch.
+  - Each agent is one line: its halo, the task, the cache TTL (dim, amber or red when it
+    is about to go cold). The halo is a ring around the program's glyph (Claude, Codex, ...):
+    the arc is the context used, the color its status; a satellite orbits it while it works,
+    a second halo pulses while it waits. Only a waiting agent gets a second line (its
+    question, amber). Running subagents follow, one dim line each. Hover tells the rest.
+  - Agents waiting on you lead the list under "Waiting on you", with their space. A space
+    where everyone idles folds itself; an agent idle for an hour fades. `alt-1..9` jumps
+    to the agents in this order.
+  - Footer: Usage, two small rings (5h and 7d) with their % and reset countdowns, and session cost.
 - **Tab bar** (40 px, drags the window), from left:
   - an amber `! N WAITING` chip when agents wait;
-  - the space name;
-  - tab pills (agent tabs marked `◆ AGENT`, hideable);
-  - buttons: new terminal, new Claude, new task, Files, Changes, agent tabs, sidebar,
-    dev dock (`</>`), agent dock.
+  - the space as a heading: folder (or branch) glyph in accent, name over its branch, closed
+    by a divider, so it never reads as a tab;
+  - tab pills (agent tabs with a small halo and the title's first words, hideable);
+  - `+` (menu: new terminal, new Claude, new task, openr), the Agent / Dev / Files / Diff
+    switch, agent tabs, sidebar.
 - **Panes**: each with a 26 px HUD header (see below), radius 10, teal focus border.
-- **Agent dock** (400 px, right), the AGENT group with foldable sections in one or two
-  columns (switch AUTO / 1 / 2):
-  - BRIEF: goal, doing, waiting on you in amber, next step.
-  - CONTEXT: big %, a segmented bar by category, and rows for messages, tools, MCP,
-    skills, subagents, memory & hooks and system, each with its top entries.
-  - ACTIVITY: newest first, prompts as dividers, tags READ / EDIT / RUN / FIND / AGENT.
-  - CACHE: TTL countdown, hit %, read / written / uncached, last misses.
-  - CHANGES: one line, `N files +a −d`.
+- **Agent dock** (400 px, right), foldable sections in one or two columns (layout icon at
+  the bottom):
+  - head: the agent's halo (40 px), its goal, and one line: program · status · model ·
+    cache TTL · hit %.
+  - Your move, right under the head and the loudest block: what the agent needs from you
+    (where-am-i's "waiting on you", else its next step), "then: <next>" under it. Amber and
+    clickable (reply) while the agent is blocked, accent once it stopped; hidden while it
+    works. The pane header shows the same as `YOUR MOVE` when the agent is idle.
+  - Brief: what the agent is doing.
+  - Context: % inside a halo ring, used of total, the three biggest categories (accent
+    shades, the rest gray) with their top entries, the rest behind "more".
+  - Activity: your steps, newest first: each prompt heads a tinted block (the last one in
+    accent, "Your last step"), the agent's events after it follow in order (last 5, "N
+    earlier" above them). Tags dim except edit and error.
+  - Changes: one line, `N files +a −d`.
 - **Dev dock** (380 px):
   - GIT: this branch with its MR/PR, pipeline, OPEN and REVIEW WITH CLAUDE buttons; the
-    review queue and your MRs, grouped by project.
+    review queue and your MRs, grouped by project, each MR with its pipeline. The shown
+    space's project comes first, tinted and marked `this space`; its branch's MR says
+    `this branch`.
   - DEV: this space's SERVERS, and OTHER APPS on dev ports with a warning.
 
 ## How it behaves

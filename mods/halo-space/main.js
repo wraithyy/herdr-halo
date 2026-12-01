@@ -113,10 +113,9 @@ export default class HaloSpace extends View {
         cx.notify();
       })
       .child(h_flex().gap(8).items_center()
-        .child(div().w(2).h(12).bg(t.accent))
-        .child(div().font_family(MONO).text_size(11).font_semibold().text_color(t.accent).child("NEW SPACE"))
+        .child(div().text_size(14).font_semibold().text_color(t.foreground).child("New space"))
         .child(div().flex_1())
-        .child(div().font_family(MONO).text_size(9.5).text_color(t.dim).child("↑↓ · enter open · ~/path · esc")))
+        .child(div().font_family(MONO).text_size(10).text_color(t.dim).child("↑↓ · enter open · ~/path · esc")))
       .child(h_flex().h(36).flex_none().px(10).items_center().rounded(8).border(1).border_color(t.accent).bg(t.background)
         .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
       .child(v_flex().min_h(0).gap(2)

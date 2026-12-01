@@ -106,3 +106,42 @@ test("tab bar clears the macOS window buttons only when the sidebar is hidden", 
   expect(lightsPadding({ w: { ...w, fullscreen: true }, root, sidebar: { hidden: true }, zoom: 1 })).toBe(10);
   expect(lightsPadding({ w: { ...w, platform: "linux" }, root, sidebar: { hidden: true }, zoom: 1 })).toBe(10);
 });
+
+import { parseRevParse, pipelinesByRef, nestWorktrees } from "./parse.js";
+
+test("rev-parse tells a linked worktree from a main checkout", () => {
+  expect(parseRevParse("/r/app\n/r/app/.git\n/r/app/.git\n")).toEqual({ top: "/r/app", worktree: false, main: "/r/app" });
+  expect(parseRevParse("/w/app/task-x\n/r/app/.git/worktrees/task-x\n/r/app/.git\n"))
+    .toEqual({ top: "/w/app/task-x", worktree: true, main: "/r/app" });
+  expect(parseRevParse("")).toBeNull();
+});
+
+test("pipelines keep the newest status per MR and per branch", () => {
+  expect(pipelinesByRef([
+    { ref: "refs/merge-requests/12/head", status: "running" },
+    { ref: "main", status: "success" },
+    { ref: "refs/merge-requests/12/head", status: "failed" },
+    { ref: "main", status: "failed" },
+  ])).toEqual({ "!12": "running", "branch:main": "success" });
+});
+
+test("worktrees nest under their open main checkout, orphans stay roots", () => {
+  const info = {
+    a: { top: "/r/app", worktree: false, main: "/r/app" },
+    b: { top: "/w/app/x", worktree: true, main: "/r/app" },
+    c: { top: "/w/lib/y", worktree: true, main: "/r/lib" },
+  };
+  const tree = nestWorktrees([{ id: "b" }, { id: "a" }, { id: "c" }, { id: "d" }], (id) => info[id] ?? null);
+  expect(tree.map((n) => [n.space.id, n.children.map((c) => c.id)])).toEqual([["a", ["b"]], ["c", []], ["d", []]]);
+});
+
+import { groupTurns } from "./parse.js";
+
+test("activity groups into turns, newest first, events in order", () => {
+  const e = (k, d) => ({ k, d });
+  const turns = groupTurns([e("read", "a"), e("prompt", "p1"), e("edit", "b"), e("reply", "c"), e("prompt", "p2"), e("run", "d")]);
+  expect(turns.map((x) => [x.prompt?.d ?? null, x.events.map((y) => y.d)])).toEqual([
+    ["p2", ["d"]], ["p1", ["b", "c"]], [null, ["a"]],
+  ]);
+  expect(groupTurns([])).toEqual([]);
+});

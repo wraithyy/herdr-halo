@@ -86,15 +86,14 @@ export default class HaloTask extends View {
         cx.notify();
       })
       .child(h_flex().gap(8).items_center()
-        .child(div().w(2).h(12).bg(t.accent))
-        .child(div().font_family(MONO).text_size(11).font_semibold().text_color(t.accent).child("NEW TASK"))
+        .child(div().text_size(14).font_semibold().text_color(t.foreground).child("New task"))
         .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10).text_color(t.dim).child(this.repo ?? this.folder ?? ""))
-        .child(div().font_family(MONO).text_size(9.5).text_color(t.dim).child("tab field · enter next/create · esc")))
+        .child(div().font_family(MONO).text_size(10).text_color(t.dim).child("tab field · enter next/create · esc")))
       .child(field(this.name, this.field === "name"))
       .child(field(this.prompt, this.field === "prompt"))
       .child(div().font_family(MONO).text_size(10).text_color(t.dim)
         .child(slug ? `worktree on branch task/${slug} → new space with Claude` : "worktree + space + Claude, in one step"))
       .when(Boolean(this.error), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.error)))
-      .when(this.busy, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.working).child("CREATING WORKTREE…")));
+      .when(this.busy, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.working).child("Creating the worktree…")));
   }
 }

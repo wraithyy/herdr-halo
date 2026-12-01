@@ -72,7 +72,7 @@ export function collieChip(t, stop) {
     .on_mouse_down("left", stop)
     .on_click(() => openMenu("collie", c))
     .child(svg("mods/halo/icons/phone.svg").size(13).text_color(live ? t.ansi5 : t.dim))
-    .child(div().font_family(MONO).text_size(10.5).text_color(live ? t.foreground : t.muted)
+    .child(div().font_family(MONO).text_size(10).text_color(live ? t.foreground : t.muted)
       .child(ago == null ? "collie" : live ? "phone live" : `phone ${dur(ago)}`))
     .when(c.waiting > 0, (el) => el.child(div().size(6).rounded(3).bg(t.blocked)));
 }

@@ -49,6 +49,7 @@ full tour.
    | `cmd-shift-t` | new task: worktree + Claude |
    | `cmd-shift-j` | reply to waiting agents |
    | `cmd-shift-r` | run a repo script |
+   | `alt-1..9` | jump to an agent, in sidebar order |
 
    Keep alt-arrows out of your `terminal` section: it outranks `layout:*` sections.
 

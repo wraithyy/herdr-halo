@@ -126,3 +126,52 @@ export function lightsPadding({ w, root, sidebar, zoom }) {
   const covered = (root.traffic_lights[0] + 64) / (zoom || 1) - (root.padding ?? 0);
   return Math.max(10, covered - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0));
 }
+
+// `git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir` ->
+// { top, worktree, main }: a linked worktree has its own git dir apart from the common one,
+// and its main checkout is the folder holding that common .git.
+export function parseRevParse(stdout) {
+  const [top, gitDir, common] = (stdout ?? "").trim().split("\n").map((s) => s.trim());
+  if (!top || !gitDir || !common) return null;
+  const worktree = gitDir !== common;
+  return { top, worktree, main: worktree ? common.replace(/\/\.git\/?$/, "") : top };
+}
+
+// GitLab pipelines (newest first) -> latest status per MR ("!12", from merge request
+// pipelines) and per branch ("branch:<name>").
+export function pipelinesByRef(list) {
+  const out = {};
+  for (const p of list ?? []) {
+    const mr = /^refs\/merge-requests\/(\d+)\/head$/.exec(p?.ref ?? "");
+    const key = mr ? `!${mr[1]}` : p?.ref ? `branch:${p.ref}` : null;
+    if (key && !(key in out)) out[key] = p.status;
+  }
+  return out;
+}
+
+// Spaces in order, each linked worktree tucked under the open space of its main checkout.
+// infoOf(id) -> { top, worktree, main } or null. Orphan worktrees stay roots.
+export function nestWorktrees(list, infoOf) {
+  const mainOf = new Map();
+  for (const s of list) {
+    const i = infoOf(s.id);
+    if (i && !i.worktree && !mainOf.has(i.top)) mainOf.set(i.top, s.id);
+  }
+  const parentOf = (s) => {
+    const i = infoOf(s.id);
+    return i?.worktree ? mainOf.get(i.main) ?? null : null;
+  };
+  return list.filter((s) => !parentOf(s))
+    .map((s) => ({ space: s, children: list.filter((c) => parentOf(c) === s.id) }));
+}
+
+// Activity (oldest first) -> turns, newest turn first: each of your prompts with what the
+// agent did after it, in order. Events before the first prompt form a turn without one.
+export function groupTurns(entries) {
+  const turns = [];
+  for (const e of entries ?? []) {
+    if (e?.k === "prompt" || turns.length === 0) turns.push({ prompt: e?.k === "prompt" ? e : null, events: [] });
+    if (e?.k !== "prompt") turns[turns.length - 1].events.push(e);
+  }
+  return turns.reverse();
+}

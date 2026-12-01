@@ -119,7 +119,10 @@ export default class HaloPane extends View {
     const elapsed = tab?.working_since ? clock(Date.now() - tab.working_since) : null;
     const ttlLeft = status?.exp ? status.exp * 1000 - Date.now() : null;
     const right = (el) => el
-      .when(status?.ctx != null, (e) => e.child(div().flex_none().text_color(t.dim).child(`CTX ${status.ctx}%`)))
+      // Context as halo's ring (mods can't import across folders, so the ring is drawn here).
+      .when(status?.ctx != null, (e) => e.child(div().id(`hp-ctx-${p.pane}`).flex_none().tooltip(`Context ${status.ctx}%`)
+        .child(svg(`mods/halo/icons/halo-${Math.max(1, Math.min(10, Math.round(status.ctx / 10)))}.svg`).size(14)
+          .text_color(status.ctx >= 80 ? t.blocked : status.ctx >= 60 ? t.ansi3 : t.muted))))
       .when(Boolean(this.hovered), (e) => e.children(this.buttons(t, p)));
 
     if (st === "working") {
@@ -156,8 +159,11 @@ export default class HaloPane extends View {
     return right(base
       .child(div().size(6).rounded(3).flex_none().bg(done ? t.done : t.dim))
       .child(div().flex_none().font_semibold().text_color(done ? t.done : t.dim).child(done ? "COMPLETE" : "STANDBY"))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family("Geist").text_color(t.muted)
-        .child(where?.goal || clean(p.title) || name))
+      // The goal already heads the tree and the dock; here, your move (or where it runs).
+      .when(Boolean(where?.waiting || where?.next), (e) => e.child(div().flex_none().font_semibold().text_color(t.accent).child("YOUR MOVE")))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family("Geist")
+        .text_color(where?.waiting || where?.next ? t.foreground : t.muted)
+        .child(where?.waiting || where?.next || folder(p.cwd) || name))
       .when(Boolean(ttl), (e) => e.child(div().flex_none().text_color(ttlLeft > 0 && ttlLeft < 300000 ? t.blocked : t.dim).child(ttl))));
   }
 }

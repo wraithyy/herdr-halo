@@ -104,7 +104,7 @@ export function renderScripts(state, t) {
       .when(sel, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => state.runPick(it))
-      .child(div().w(42).flex_none().font_family(MONO).text_size(10).text_color(t[SOURCE_COLOR[it.source]] ?? t.muted).child(it.source.toUpperCase()))
+      .child(div().w(42).flex_none().font_family(MONO).text_size(10).text_color(t[SOURCE_COLOR[it.source]] ?? t.muted).child(it.source))
       .child(div().flex_none().text_size(13).text_color(sel ? t.foreground : t.muted).font_medium().child(it.name))
       .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(t.dim).child(it.detail));
   };
@@ -120,10 +120,9 @@ export function renderScripts(state, t) {
       cx.notify();
     })
     .child(h_flex().gap(8).items_center()
-      .child(div().w(2).h(12).bg(t.accent))
-      .child(div().font_family(MONO).text_size(11).font_semibold().text_color(t.accent).child("RUN SCRIPT"))
+      .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Run a script"))
       .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10).text_color(t.dim).child(state.folder ?? ""))
-      .child(div().font_family(MONO).text_size(9.5).text_color(t.dim).child("↑↓ · enter run in split · esc")))
+      .child(div().font_family(MONO).text_size(10).text_color(t.dim).child("↑↓ · enter run in split · esc")))
     .child(h_flex().h(36).flex_none().px(10).items_center().rounded(8).border(1).border_color(t.accent).bg(t.background)
       .child(Input.new(state.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
     .child(v_flex().min_h(0).gap(2)

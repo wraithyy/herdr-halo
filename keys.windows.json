@@ -10,6 +10,15 @@
     "alt-down": "halo.resize-down",
     "ctrl-shift-r": "mod.open:halo-scripts",
     "ctrl-shift-j": "mod.open:halo-reply",
-    "ctrl-shift-t": "mod.open:halo-task"
+    "ctrl-shift-t": "mod.open:halo-task",
+    "alt-1": "agent.select:1",
+    "alt-2": "agent.select:2",
+    "alt-3": "agent.select:3",
+    "alt-4": "agent.select:4",
+    "alt-5": "agent.select:5",
+    "alt-6": "agent.select:6",
+    "alt-7": "agent.select:7",
+    "alt-8": "agent.select:8",
+    "alt-9": "agent.select:9"
   }
 }

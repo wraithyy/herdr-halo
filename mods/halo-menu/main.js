@@ -72,7 +72,18 @@ function projectItems(tg) {
   return [["Hide this project", "x", hide]];
 }
 
-export const ITEMS = { agent: agentItems, port: portItems, mr: mrItems, collie: collieItems, project: projectItems };
+// The tab bar's "+": everything that starts something new, with its shortcut.
+function newItems() {
+  const key = isWindows() ? "ctrl" : "cmd";
+  return [
+    ["New terminal", "terminal", () => run("tab.new", {})],
+    ["New Claude", "square-pen", () => run("tab.new", { argv: ["claude"], name: "claude", focus: true })],
+    [`New task: worktree + Claude (${key}-shift-t)`, "git-branch", () => run("mod.open", { name: "halo-task" })],
+    ...(shared("halo.hasOpenr") ? [[`Open file or link (${key}-o)`, "mods/halo/icons/openr.svg", () => run("mod.open", { name: "openr" })]] : []),
+  ];
+}
+
+export const ITEMS = { agent: agentItems, port: portItems, mr: mrItems, collie: collieItems, project: projectItems, new: newItems };
 
 // Accent picker: hovering a swatch previews it everywhere halo draws (halo.accentPreview),
 // a click or a valid hex + enter keeps it (halo.prefs.accent), esc or closing drops the preview.

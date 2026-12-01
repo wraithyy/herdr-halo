@@ -2,12 +2,13 @@
 // dock toggles. Keeps the agent dock in step with agent focus and the dev dock with its toggle.
 
 import { div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, agents, run, shared, layout, openOverlay, window, settings } from "herdr";
-import { MONO, HUE, clean, prefs, setPrefs } from "./lib.js";
+import { MONO, HUE, clean, prefs, setPrefs, openMenu, label, terminalOf } from "./lib.js";
 import { collieChip } from "./collie.js";
 import { visibleGroups } from "./dock.js";
-import { dot } from "./tree.js";
+import { dot, halo, clip } from "./tree.js";
+import { gitOf } from "./git.js";
 import { lightsPadding } from "./parse.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
@@ -24,7 +25,10 @@ function icon(t, program, active) {
 
 function pill(t, tab, all, agentTab, spaceId) {
   const p = lead(tab.id, all);
-  const name = agentTab ? clean(p?.title) || "agent" : tab.named ? tab.name : p?.program?.name ?? `term ${tab.index}`;
+  // Agent titles are whole sentences; the tab takes the first words, the tooltip the rest.
+  const full = agentTab ? clean(p?.title) || "agent" : tab.named ? tab.name : p?.program?.name ?? `term ${tab.index}`;
+  const name = agentTab ? clip(full, 26) : full;
+  const agent = agentTab ? agents().find((a) => a.tab === tab.id) : null;
   return h_flex().id(`tab-${tab.id}`).h(26).px(10).gap(7).items_center().rounded(6).cursor_pointer().max_w(220)
     .border(1).border_color(tab.active ? t.input : "#00000000")
     .when(tab.active, (el) => el.bg(t.selected))
@@ -33,8 +37,29 @@ function pill(t, tab, all, agentTab, spaceId) {
     .on_click(() => run("tab.select", { id: tab.id }))
     // Herdr's own tab menu (rename, new tab, close), as the shipped tab bar opens it.
     .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 100, props: { tab: "tab", target: { id: tab.id, space: spaceId } } }); })
-    .child(agentTab ? dot(t, agents().find((a) => a.tab === tab.id)?.status ?? "idle", 6) : icon(t, p?.program, tab.active))
-    .child(div().min_w(0).truncate().text_size(12).text_color(tab.active ? t.foreground : t.muted).child(name));
+    .when(name !== full, (el) => el.tooltip(full))
+    .child(agent ? halo(t, agent, label(terminalOf(agent.address), "halo.status")?.ctx, 16, null)
+      : agentTab ? dot(t, "idle", 6) : icon(t, p?.program, tab.active))
+    .child(div().min_w(0).truncate().text_size(12.5).text_color(tab.active ? t.foreground : t.muted).child(name));
+}
+
+// The shown space as a heading, not a tab: no plate or border (tabs have those), two
+// lines (name over branch) where tabs have one, closed by a full-height divider.
+// Right-click: Herdr's space menu.
+function spaceBadge(t, space) {
+  const g = gitOf(space.id);
+  const isWorktree = Boolean(g?.worktree);
+  const branch = g?.branch ?? space.branch;
+  const name = isWorktree ? g.main.split("/").pop() : space.name;
+  return h_flex().id("space-title").h_full().pr(12).gap(8).items_center().flex_none().max_w(300)
+    .border_r(1).border_color(t.border)
+    .tooltip(g?.top ?? space.folder ?? space.name)
+    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: space.id } } }); })
+    .child(svg(`mods/workspace-chrome/${isWorktree ? "git-branch" : "folder"}.svg`).size(14).flex_none().text_color(t.accent))
+    .child(v_flex().min_w(0)
+      .child(div().truncate().text_size(14).font_semibold().text_color(t.foreground).child(name))
+      .when(Boolean(branch), (el) => el.child(div().truncate().font_family(MONO).text_size(10)
+        .text_color(isWorktree ? t[HUE.git] : t.dim).child(branch))));
 }
 
 // glyph: a workspace-chrome icon name, or a full "mods/…svg" path.
@@ -66,9 +91,9 @@ const sideToggle = (child, on) => () => {
 
 // One segmented control for every panel, each item tinted with its domain hue when on.
 function segment(t, items) {
-  return h_flex().id("panels").h(28).p(2).gap(2).items_center().rounded(7).border(1).border_color(t.border)
+  return h_flex().id("panels").h(28).p(2).gap(2).items_center().rounded(6).border(1).border_color(t.border)
     .children(items.map(([id, text, hue, on, tip, onClick]) => h_flex().id(`seg-${id}`).h(22).px(9).gap(6).items_center()
-      .rounded(5).cursor_pointer().tooltip(tip)
+      .rounded(6).cursor_pointer().tooltip(tip)
       .when(on, (el) => el.bg(`${hue}1f`))
       .hover((s) => s.bg(on ? `${hue}2e` : t.hover))
       .on_mouse_down("left", stop).on_click(onClick)
@@ -120,20 +145,16 @@ export function renderTabs(view, t) {
   const waiting = agents().filter((a) => a.status === "blocked").length;
   const w = window();
   return h_flex().size_full().px(10).pl(padLeft).gap(6).items_center()
-    .when(waiting > 0, (el) => el.child(div().id("waiting-chip").h(22).px(8).rounded(5).flex().items_center().cursor_pointer()
+    .when(waiting > 0, (el) => el.child(div().id("waiting-chip").h(22).px(8).rounded(6).flex().items_center().cursor_pointer()
       .bg(`${t.blocked}26`).border(1).border_color(t.blocked).font_family(MONO).text_size(10).text_color(t.blocked)
       .tooltip(`Reply to waiting agents (${mod()}-shift-j)`)
       .on_mouse_down("left", stop).on_click(() => run("mod.open", { name: "halo-reply" }))
       .child(`${waiting} waiting`)))
-    .child(div().text_size(12).font_semibold().text_color(t.foreground).flex_none().child(space?.name ?? "—"))
-    .child(div().w(1).h(14).bg(t.border).mx(4))
+    .when(Boolean(space), (el) => el.child(spaceBadge(t, space)).child(div().w(2)))
     .child(h_flex().id("halo-tabs").flex_1().min_w(0).gap(4).overflow_x_scroll()
       .children(tabs.map((tab) => pill(t, tab, all, isAgent(tab), space?.id))))
-    .child(button(t, "new-term", "plus", "New terminal", () => run("tab.new", {})))
-    .child(button(t, "new-agent", "square-pen", "New Claude", () => run("tab.new", { argv: ["claude"], name: "claude", focus: true })))
-    .child(button(t, "new-task", "git-branch", `New task: worktree + Claude (${mod()}-shift-t)`, () => run("mod.open", { name: "halo-task" })))
-    .when(Boolean(shared("halo.hasOpenr")), (el) => el.child(button(t, "openr", "mods/halo/icons/openr.svg",
-      `Open a file or link from the focused pane (${mod()}-o)`, () => run("mod.open", { name: "openr" }))))
+    // One "+" for everything new: four look-alike glyphs side by side read as one blur.
+    .child(button(t, "new-menu", "plus", "New terminal, Claude, task…", () => openMenu("new", {})))
     .child(sep(t))
     .child(segment(t, [
       ["agent", "Agent", t[HUE.agent], p.panel, "Agent dock: context, activity, cache (follows the focused agent)", () => setPrefs({ panel: !p.panel })],

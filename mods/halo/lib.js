@@ -40,6 +40,7 @@ function menuItemCount(kind, target) {
   if (kind === "collie") return 4;
   if (kind === "project") return 1;
   if (kind === "accent") return 4;
+  if (kind === "new") return 3 + Boolean(shared("halo.hasOpenr"));
   return 3;
 }
 
@@ -58,7 +59,7 @@ export function section(t, id, title, info, { group = false, byDefault = false, 
   // A one-line section (info.onOpen) has no body: its header opens something instead.
   const isFolded = info.onOpen ? true : folded(id, byDefault);
   const summary = info.summary
-    ? div().max_w(220).min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(info.summaryColor ?? t.dim).child(info.summary)
+    ? div().max_w(220).min_w(0).truncate().font_family(MONO).text_size(10).text_color(info.summaryColor ?? t.dim).child(info.summary)
     : null;
   const header = h_flex().id(`fold-${id}`).h(group ? 26 : 24).gap(7).items_center().cursor_pointer().rounded(4)
     .hover((s) => s.bg(t.hover))
@@ -66,9 +67,12 @@ export function section(t, id, title, info, { group = false, byDefault = false, 
     .when(Boolean(info.onOpen), (el) => el.tooltip(info.tooltip ?? ""))
     .child(div().flex_none().child(chevron(t, isFolded, group ? 11 : 9)))
     .when(Boolean(hue), (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[hue])))
-    .child(div().flex_none().font_family(MONO).text_size(10.5).font_semibold()
-      .text_color(hue ? t[hue] : group ? t.foreground : t.muted).child(title))
-    .child(div().flex_1().min_w(12).h(1).bg(t.border))
+    // Only groups (Git, Dev) keep the small mono caps; sections read as plain headings,
+    // set apart by space, not by rules.
+    .child(group
+      ? div().flex_none().font_family(MONO).text_size(10).font_semibold().text_color(hue ? t[hue] : t.foreground).child(title.toUpperCase())
+      : div().flex_none().text_size(12.5).font_medium().text_color(t.muted).child(title))
+    .child(group ? div().flex_1().min_w(12).h(1).bg(t.border) : div().flex_1())
     .when(Boolean(summary) && isFolded, (el) => el.child(summary));
   return v_flex().gap(group ? 8 : 6)
     .child(header)
@@ -157,7 +161,8 @@ export function cacheTtl(status, t) {
 }
 
 export function quotaColor(pct, t) {
-  return pct >= 90 ? t.blocked : pct >= 70 ? t.ansi3 : t.accent;
+  // Neutral until it matters: the accent marks where you are, not a quota.
+  return pct >= 90 ? t.blocked : pct >= 70 ? t.ansi3 : t.muted;
 }
 
 // Newest statusline label across live Claude terminals: rate limits are per account,
@@ -174,9 +179,9 @@ export function latestStatus() {
 // "▍CONTEXT ───────── 01" style header.
 export function hud(t, title, right) {
   return h_flex().h(22).flex_none().gap(8).items_center()
-    .child(div().font_family(MONO).text_size(10.5).font_semibold().text_color(t.muted).child(title))
+    .child(div().font_family(MONO).text_size(10).font_semibold().text_color(t.muted).child(title))
     .child(div().flex_1().h(1).bg(t.border))
-    .when(right != null, (el) => el.child(div().font_family(MONO).text_size(10.5).text_color(t.dim).child(right)));
+    .when(right != null, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.dim).child(right)));
 }
 
 // A bar of `count` cells filled by consecutive [fraction, color] parts; the rest is track.

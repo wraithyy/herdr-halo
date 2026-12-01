@@ -1,11 +1,12 @@
-// Left sidebar: spaces as tree roots, their agents beneath (task, status, context,
-// cache TTL, subagents), account usage at the bottom.
+// Left sidebar: spaces as headings, their agents beneath (halo ring for status and
+// context, task, cache TTL, subagents), account usage at the bottom.
 
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, terminals, run, setAgentOrder, openOverlay, shared, window } from "herdr";
-import { treeServersRow } from "./servers.js";
-import { treeGitRow } from "./git.js";
+import { treePortsBadge } from "./servers.js";
+import { treeGitBadge, gitOf } from "./git.js";
+import { nestWorktrees } from "./parse.js";
 import { openMenu } from "./lib.js";
 import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, hud, clean, folded, toggleFold } from "./lib.js";
 
@@ -43,131 +44,203 @@ function subagents(terminal, all) {
   return [...own, ...spawned];
 }
 
-function agentRow(t, a, terminal, all) {
+// The agent's halo: a ring whose arc is the context used and whose color is its status,
+// around the program's glyph (Claude, Codex, ...). Working: a satellite orbits the ring.
+// Blocked: a second halo pulses around it. It stands in for "working · ctx 49%" text.
+// size: the ring's box; inner: what sits in it (the program glyph by default, or any
+// element, e.g. the context % in the dock).
+export function halo(t, a, ctx, size = 24, inner = undefined) {
+  const color = a.color ?? t[a.status] ?? t.dim;
+  const step = ctx == null ? 0 : Math.max(1, Math.min(10, Math.round(ctx / 10)));
+  const p = a.program;
+  const calm = a.status === "idle" || a.status === "done";
+  const g = Math.round(size * 0.46);
+  const glyph = inner !== undefined ? inner : !p?.icon ? div().size(4).rounded(2).bg(color)
+    : p.tint ? svg(p.icon).size(g).text_color(calm ? t.dim : t.muted)
+      : image(p.icon).w(g).h(g).opacity(calm ? 0.55 : 0.9);
+  const pad = Math.max(2, Math.round(size / 8));
+  return div().relative().size(size).flex_none().flex().items_center().justify_center()
+    .when(a.status === "blocked", (el) => el.child(div().absolute().top(-pad).left(-pad).size(size + 2 * pad).rounded((size + 2 * pad) / 2)
+      .border(1.5).border_color(color).loop("opacity", { from: 0, to: 0.8, period: 1500 })))
+    .child(svg(`mods/halo/icons/halo-${step}.svg`).absolute().top(0).left(0).size(size).text_color(color))
+    .when(a.status === "working", (el) => el.child(svg("mods/halo/icons/halo-sat.svg").absolute().top(0).left(0)
+      .size(size).text_color(color).spin(2400)))
+    .when(Boolean(glyph), (el) => el.child(glyph));
+}
+
+// A task cut at a word boundary, so two wrapped lines show the gist instead of one line
+// of the first few words.
+export function clip(text, max = 72) {
+  const s = String(text ?? "").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
+}
+
+// Hover says what the halo draws, for when the ring alone isn't enough.
+function haloTip(a, title, ctx, ttl, index) {
+  const facts = [a.program?.name ?? "agent", STATUS_LABEL[a.status], ctx != null ? `context ${ctx}%` : null,
+    ttl ? `cache ${ttl.text}` : null, index && index <= 9 ? `alt-${index}` : null].filter(Boolean).join(" · ");
+  return `${title}\n${facts}`;
+}
+
+// One line per agent: halo, task, cache TTL. A second line only when it waits for you.
+// opts: { key: id prefix (an agent can show twice), space: its space's name, index: its
+// alt-N number, stale: idle for an hour }.
+function agentRow(t, a, terminal, all, opts = {}) {
   const status = label(terminal, "halo.status");
   const where = label(terminal, "halo.where");
   const ttl = a.app === "claude-code" ? cacheTtl(status, t) : null;
   const allSubs = subagents(terminal, all);
   const subs = allSubs.slice(0, SUBAGENTS_SHOWN);
-  const meta = h_flex().gap(6).font_family(MONO).text_size(10.5).min_w(0)
-    .child(div().flex_none().text_color(t[a.status] ?? t.dim).child(STATUS_LABEL[a.status] ?? ""))
-    .when(status?.ctx != null, (el) => el.child(div().flex_none().text_color(t.dim).child(`ctx ${status.ctx}%`)))
-    .when(Boolean(ttl), (el) => el.child(div().flex_none().text_color(ttl.color)
-      .child(`cache ${ttl.text}`)));
-
-  return v_flex()
-    .child(h_flex().id(`ag-${a.address}`).ml(13).pl(10).pr(8).py(5).gap(8).items_start().cursor_pointer()
-      .border_l(1).border_color(a.focused ? t.accent : t.border)
+  const ask = a.status === "blocked" ? where?.waiting || clean(terminal?.report?.msg) || "needs your answer" : null;
+  const live = a.focused || a.status === "blocked" || a.status === "working";
+  // A healthy cache stays dim; it takes color only when it is about to go cold.
+  const ttlColor = !ttl || ttl.color === t.done ? t.dim : ttl.color;
+  const indent = 39; // under the task, past the halo
+  const title = where?.goal || task(a, terminal);
+  return v_flex().when(Boolean(opts.stale), (el) => el.opacity(0.5))
+    .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(6).py(5).gap(9).items_center().rounded(6).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .hover((st) => st.bg(a.focused ? t.selected : t.hover))
+      .tooltip(haloTip(a, title, status?.ctx, ttl, opts.index))
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("agent", { terminal: a.address }); })
-      .child(div().pt(4).child(dot(t, a.status, 6)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(11.5)
-          // The focused or waiting agent shows its whole task; the rest stay one line.
-          .when(!a.focused && a.status !== "blocked", (el) => el.truncate())
-          .text_color(a.focused ? t.foreground : t.muted).child(where?.goal || task(a, terminal)))
-        .when(Boolean(where?.waiting || where?.doing), (el) => el.child(h_flex().gap(5).items_center().min_w(0)
-          .when(!where.waiting, (row) => row.child(svg("mods/halo/icons/doing.svg").size(10).flex_none().text_color(t.dim)))
-          .child(div().flex_1().min_w(0).text_size(10.5).truncate()
-            .text_color(where.waiting ? t.blocked : t.dim).child(where.waiting || where.doing))))
-        .child(meta)))
-    .children(subs.map((s) => h_flex().ml(13).pl(26).pr(8).py(2).gap(6).items_center()
-      .border_l(1).border_color(t.border)
-      .child(div().font_family(MONO).text_size(10).text_color(t.dim).child("└"))
-      .child(dot(t, s.status, 5))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(s.title))))
-    .when(allSubs.length > SUBAGENTS_SHOWN, (el) => el.child(div().ml(13).pl(26).py(1).border_l(1).border_color(t.border)
-      .font_family(MONO).text_size(10).text_color(t.dim).child(`+${allSubs.length - SUBAGENTS_SHOWN} more subagents`)));
+      .child(halo(t, a, status?.ctx))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        // Two wrapped lines at most (clipped at a word): the gist, not the first three words.
+        .child(div().text_size(12.5).when(live, (el) => el.font_medium())
+          .text_color(live ? t.foreground : t.muted).child(clip(title)))
+        .when(Boolean(ask), (el) => el.child(div().truncate().text_size(11.5).text_color(t.blocked).child(ask)))
+        .when(Boolean(opts.space), (el) => el.child(div().truncate().font_family(MONO).text_size(10).text_color(t.dim).child(opts.space))))
+      .when(Boolean(ttl) && !opts.space, (el) => el.child(div().flex_none().self_start().pt(3).font_family(MONO).text_size(10).text_color(ttlColor).child(ttl.text))))
+    .children(subs.map((sub) => h_flex().pl(indent).pr(6).h(20).gap(6).items_center()
+      .child(dot(t, sub.status, 5))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub.title))))
+    .when(allSubs.length > SUBAGENTS_SHOWN, (el) => el.child(div().pl(indent).h(18).font_family(MONO).text_size(10)
+      .text_color(t.dim).child(`+${allSubs.length - SUBAGENTS_SHOWN} more subagents`)));
 }
 
-function spaceRow(t, s, folded, count, onFold) {
-  // The fold toggle is a sibling of the select row, not a child: nested clicks also
-  // reached the row and switched space.
-  const fold = div().id(`fold-${s.id}`).size(24).flex_none().rounded(5).flex().items_center().justify_center()
+// A space is a heading over its agents, not a box: glyph, name, its git and ports as small
+// badges, a hairline under it (accent for the shown space). Worktree actions live in its
+// right-click menu (Herdr's own).
+function spaceHeader(t, s, isFolded, count, nested, foldDefault) {
+  const g = gitOf(s.id);
+  const isWorktree = Boolean(g?.worktree);
+  const branch = g?.branch ?? s.branch;
+  const title = isWorktree && branch ? branch : s.name;
+  const fold = div().id(`fold-${s.id}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
     .when(count > 0, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover))
-      .tooltip(folded ? "Show agents" : "Hide agents")
-      .on_click(() => onFold()))
-    .child(count > 0
-      ? svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim)
-      : div().size(3).rounded(2).bg(t.border));
-  const row = h_flex().id(`sp-${s.id}`).flex_1().min_w(0).h(34).pl(4).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .tooltip(isFolded ? "Show agents" : "Hide agents").on_click(() => toggleFold(`t:${s.id}`, foldDefault)))
+    .when(count > 0, (el) => el.child(svg(`mods/workspace-chrome/chevron-${isFolded ? "right" : "down"}.svg`).size(10).text_color(t.dim)));
+  const row = h_flex().id(`sp-${s.id}`).flex_1().min_w(0).h(nested ? 26 : 30).px(4).gap(7).items_center().rounded(6).cursor_pointer()
     .hover((st) => st.bg(t.hover))
+    .tooltip(g?.top ?? s.folder ?? s.name)
     .on_click(() => run("space.select", { id: s.id }))
-    // Herdr's own space menu (rename, new tab, close, ...), as the shipped sidebar opens it.
-    .on_mouse_down("right", () => openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: s.id } } }))
-    .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(s.active ? t.accent : t.muted))
-    .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold()
-      .text_color(s.active ? t.foreground : t.muted).child(s.name))
-    .when(Boolean(s.branch), (el) => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(t.dim)
-      .child(s.branch.length > 14 ? `${s.branch.slice(0, 13)}…` : s.branch)))
-    .when(folded && count > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(t.dim).child(`${count}`)))
-    .when(s.status != null, (el) => el.child(dot(t, s.status, 6)));
-  return h_flex().gap(2).items_center().child(fold).child(row);
+    // Herdr's own space menu (rename, worktrees, close, ...), as the shipped sidebar opens it.
+    .on_mouse_down("right", () => openOverlay({ mod: "menu", kind: "popup", width: 200, height: 290, props: { tab: "space", target: { id: s.id } } }))
+    .child(svg(`mods/workspace-chrome/${isWorktree ? "git-branch" : "folder"}.svg`).size(nested ? 12 : 13).flex_none()
+      .text_color(s.active ? t.accent : t.dim))
+    .child(div().flex_shrink(1).min_w(0).truncate().text_size(nested ? 12.5 : 14).font_semibold()
+      .when(isWorktree, (el) => el.font_family(MONO).text_size(12.5))
+      .text_color(s.active ? t.foreground : t.muted).child(title))
+    // The branch only where you are; elsewhere it is noise.
+    .when(s.active && !isWorktree && Boolean(branch), (el) => el.child(div().flex_1().min_w(0).truncate()
+      .font_family(MONO).text_size(10).text_color(t.dim).child(branch)))
+    .when(!(s.active && !isWorktree && branch), (el) => el.child(div().flex_1()))
+    .when(isFolded && count > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(`${count}`))
+      .when(s.status != null && s.status !== "idle", (e) => e.child(dot(t, s.status, 6))));
+  // Badges sit beside the row, not in it: a click on one must not also switch space.
+  const badges = [treeGitBadge(t, s.id), treePortsBadge(t, s.id)].filter(Boolean);
+  return v_flex()
+    .child(h_flex().gap(2).items_center().child(fold).child(row).children(badges))
+    .child(div().h(1).ml(20).bg(s.active ? `${t.accent}55` : t.border));
 }
 
+// Account usage as two small rings (5h and 7d), the same halo language as the agents.
 function usage(t) {
   const s = latestStatus();
-  const row = (key, name) => {
+  const ring = (key, name) => {
     const q = s?.rl?.[key];
     if (typeof q?.used_percentage !== "number") return null;
     const pct = Math.round(q.used_percentage);
     const color = quotaColor(pct, t);
-    return v_flex().gap(4)
-      .child(h_flex().font_family(MONO).text_size(10.5).gap(6)
-        .child(div().text_color(t.muted).child(name))
-        .child(div().flex_1())
-        .child(div().text_color(color).child(`${pct}%`))
-        .when(Boolean(q.resets_at), (el) => el.child(div().text_color(t.dim).child(`↻ ${dur(q.resets_at * 1000 - Date.now())}`))))
-      .child(div().w_full().h(3).rounded(2).bg(t.border).child(div().h_full().rounded(2).bg(color).w(`${Math.min(100, pct)}%`)));
+    const step = Math.max(pct > 0 ? 1 : 0, Math.min(10, Math.round(pct / 10)));
+    return h_flex().flex_1().gap(8).items_center()
+      .child(svg(`mods/halo/icons/halo-${step}.svg`).size(22).flex_none().text_color(color))
+      .child(v_flex()
+        .child(h_flex().gap(5).items_baseline()
+          .child(div().font_family(MONO).text_size(12.5).text_color(pct >= 70 ? color : t.foreground).child(`${pct}%`))
+          .child(div().text_size(10).text_color(t.dim).child(name)))
+        .when(Boolean(q.resets_at), (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.dim)
+          .child(`resets ${dur(q.resets_at * 1000 - Date.now())}`))));
   };
-  const rows = [row("five_hour", "Session · 5h"), row("seven_day", "Week · 7d")].filter(Boolean);
-  return v_flex().flex_none().px(10).pt(6).pb(10).gap(8).border_t(1).border_color(t.border)
-    .child(hud(t, "USAGE", s?.cost != null ? `$${s.cost.toFixed(2)}` : null))
-    .when(rows.length === 0, (el) => el.child(div().text_size(11).text_color(t.dim)
-      .child("No usage yet. Start a Claude session.")))
-    .children(rows);
+  const rings = [ring("five_hour", "5h"), ring("seven_day", "7d")].filter(Boolean);
+  return v_flex().flex_none().px(10).pt(8).pb(10).gap(6).border_t(1).border_color(t.border)
+    .child(h_flex().items_center()
+      .child(div().flex_1().text_size(11.5).text_color(t.muted).child("Usage"))
+      .when(s?.cost != null, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.dim).child(`$${s.cost.toFixed(2)} session`))))
+    .when(rings.length === 0, (el) => el.child(div().text_size(11.5).text_color(t.dim).child("No usage yet. Start a Claude session.")))
+    .when(rings.length > 0, (el) => el.child(h_flex().gap(10).children(rings)));
 }
 
 export function renderTree(t) {
   const list = agents();
   const all = terminals();
   const byAddress = new Map(all.map((x) => [x.address, x]));
-  const order = [];
   const sorted = (spaceId) => list.filter((a) => a.space === spaceId)
     .sort((a, b) => (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0) || (b.seq ?? 0) - (a.seq ?? 0));
 
-  const blocks = spaces().map((s) => {
+  // Agents waiting on you lead the list (and the alt-N numbers), whatever space they're in.
+  const blocked = list.filter((a) => a.status === "blocked");
+  const order = blocked.map((a) => a.address);
+  const tabOf = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
+  // Idle for an hour (nothing changed in its tab): faded, it is history, not work.
+  const stale = (a) => a.status === "idle" && !a.focused && Date.now() - (tabOf.get(a.tab)?.changed_at ?? Date.now()) > 3600000;
+  const row = (a, opts = {}) => {
+    if (!order.includes(a.address)) order.push(a.address);
+    return agentRow(t, a, byAddress.get(a.address), all, { ...opts, index: order.indexOf(a.address) + 1, stale: stale(a) });
+  };
+  const section = (s, nested) => {
     const mine = sorted(s.id);
-    const isFolded = folded(`t:${s.id}`);
-    if (!isFolded) order.push(...mine.map((a) => a.address));
-    // Each space is a card holding its agents, so the space reads as the parent.
-    return v_flex().gap(1).p(3).pb(isFolded || mine.length === 0 ? 3 : 6).rounded(8).border(1)
-      .border_color(s.active ? t.input : t.border).bg(s.active ? t.selected : "#ffffff04")
-      .child(spaceRow(t, s, isFolded, mine.length, () => toggleFold(`t:${s.id}`)))
-      .when(!isFolded, (el) => el.children(mine.map((a) => agentRow(t, a, byAddress.get(a.address), all))))
-      .when(!isFolded && Boolean(treeGitRow(t, s.id)), (el) => el.child(treeGitRow(t, s.id)))
-      .when(!isFolded && Boolean(treeServersRow(t, s.id)), (el) => el.child(treeServersRow(t, s.id)));
-  });
+    // A space nobody works in folds itself (until you open it): one line, not a list.
+    const quiet = !s.active && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
+    const isFolded = folded(`t:${s.id}`, quiet);
+    const shown = isFolded ? [] : mine.filter((a) => a.status !== "blocked").map((a) => row(a));
+    return v_flex().gap(2)
+      .child(spaceHeader(t, s, isFolded, mine.length, nested, quiet))
+      .when(shown.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(1).children(shown)));
+  };
+  const waitingLane = blocked.length === 0 ? null : v_flex().gap(2)
+    .child(h_flex().h(22).px(4).gap(6).items_center()
+      .child(div().size(6).rounded(3).bg(t.blocked))
+      .child(div().text_size(11.5).font_medium().text_color(t.blocked).child("Waiting on you"))
+      .child(div().flex_1().h(1).bg(`${t.blocked}40`)))
+    .children(blocked.map((a) => row(a, { key: "wait", space: a.space_name })));
+  // Worktree spaces hang under their repo's space on a rail, so a task reads as part of it.
+  const blocks = nestWorktrees(spaces(), (id) => gitOf(id)).map(({ space, children }) => v_flex().gap(6)
+    .child(section(space, false))
+    .when(children.length > 0, (el) => el.child(v_flex().ml(20).pl(8).gap(6).border_l(1).border_color(t.border)
+      .children(children.map((c) => section(c, true))))));
   setAgentOrder(order);
 
-  const waiting = list.filter((a) => a.status === "blocked").length;
   return v_flex().size_full()
     .child(v_flex().id("halo-tree").flex_1().min_h(0).px(6).pb(6).gap(4).overflow_y_scrollbar()
       .child(h_flex().px(4).gap(6).items_center()
-        .child(div().flex_1().child(hud(t, "SPACES", waiting ? `${waiting} WAITING` : `${list.length} AGENTS`)))
-        .when(Boolean(shared("halo.hasWaypoint")), (el) => el.child(div().id("space-waypoint").size(24).rounded(5)
+        .child(div().flex_1().child(hud(t, "SPACES", `${list.length} agents`)))
+        .when(Boolean(shared("halo.hasWaypoint")), (el) => el.child(div().id("space-waypoint").size(24).rounded(6)
           .flex().items_center().justify_center().cursor_pointer()
           .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.accent))
           .tooltip("Waypoints (cmd-shift-n) · ctrl+s inside saves the focused folder")
           .on_click(() => run("mod.open", { name: "waypoint" }))
           .child(svg("mods/halo/icons/waypoint.svg").size(12))))
-        .child(div().id("space-new").size(24).rounded(5).flex().items_center().justify_center().cursor_pointer()
+        .child(div().id("space-new").size(24).rounded(6).flex().items_center().justify_center().cursor_pointer()
           .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.accent)).tooltip("New space: waypoints, repos or a typed path")
           .on_click(() => run("mod.open", { name: "halo-space" }))
           .child(svg("mods/workspace-chrome/plus.svg").size(12))))
-      .children(blocks).gap(6))
+      .when(Boolean(waitingLane), (el) => el.child(waitingLane))
+      .children(blocks).gap(14))
     .child(usage(t));
 }
 
@@ -179,6 +252,6 @@ export function renderBrand(t) {
       .hover((s) => s.bg(t.hover)).tooltip("Accent color")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => openMenu("accent", {}))
-      .child(div().size(9).rounded(5).bg(t.accent).loop("opacity", { from: 0.45, to: 1, period: 2400 }))
-      .child(div().font_family(MONO).text_size(11).font_semibold().text_color(t.foreground).child("HALO")));
+      .child(div().size(9).rounded(6).bg(t.accent).loop("opacity", { from: 0.45, to: 1, period: 2400 }))
+      .child(div().font_family(MONO).text_size(11.5).font_semibold().text_color(t.foreground).child("HALO")));
 }
