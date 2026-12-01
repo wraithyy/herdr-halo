@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, shared, setShared, appHome } from "herdr";
-import { MONO, openMenu, dur } from "./lib.js";
+import { openMenu, dur } from "./lib.js";
 
 export const COLLIE_POLL_MS = 20000;
 const TIMEOUT = { timeout: 5000 };
@@ -64,15 +64,15 @@ export function collieChip(t, stop) {
   const ago = c.seen ? Date.now() - c.seen : null;
   // The phone counts as "with you" for a few minutes after its last request.
   const live = ago != null && ago < 5 * 60 * 1000;
-  return h_flex().id("collie-chip").h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-    .border(1).border_color(live ? `${t.ansi5}55` : t.border)
-    .when(live, (el) => el.bg(`${t.ansi5}14`))
-    .hover((s) => s.bg(t.hover))
-    .tooltip("Collie: status, pair a device, restart")
+  // An icon like its neighbours; the state is a dot on it (green: phone live, amber: an
+  // agent waits) and the words are in the tooltip.
+  const dot = c.waiting > 0 ? t.blocked : live ? t.done : null;
+  const when = ago == null ? "no phone yet" : live ? "phone live" : `phone seen ${dur(ago)} ago`;
+  return div().id("collie-chip").relative().size(26).rounded(6).flex().items_center().justify_center().cursor_pointer()
+    .text_color(live ? t.foreground : t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(`Collie · ${when} · status, pair a device, restart`)
     .on_mouse_down("left", stop)
     .on_click(() => openMenu("collie", c))
-    .child(svg("mods/halo/icons/phone.svg").size(13).text_color(live ? t.ansi5 : t.dim))
-    .child(div().font_family(MONO).text_size(10).text_color(live ? t.foreground : t.muted)
-      .child(ago == null ? "collie" : live ? "phone live" : `phone ${dur(ago)}`))
-    .when(c.waiting > 0, (el) => el.child(div().size(6).rounded(3).bg(t.blocked)));
+    .child(svg("mods/halo/icons/phone.svg").size(14))
+    .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(6).rounded(3).bg(dot)));
 }

@@ -8,7 +8,7 @@ import { treePortsBadge } from "./servers.js";
 import { treeGitBadge, gitOf, worktreesOfRepo } from "./git.js";
 import { nestWorktrees } from "./parse.js";
 import { openMenu } from "./lib.js";
-import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, hud, clean, folded, toggleFold } from "./lib.js";
+import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, clean, folded, toggleFold } from "./lib.js";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
@@ -268,7 +268,8 @@ export function renderTree(t) {
     const here = s.active || children.some((c) => c.active);
     // A space nobody works in folds itself (until you open it): one line, not a list.
     const quiet = !here && children.length === 0 && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
-    const isFolded = folded(`t:${s.id}`, quiet);
+    // Folded, but you are in one of its worktrees: open it anyway, or the shown space would hide.
+    const isFolded = folded(`t:${s.id}`, quiet) && !children.some((c) => c.active);
     const shown = isFolded ? [] : mine.filter((a) => a.status !== "blocked").map((a) => row(a));
     const g = gitOf(s.id);
     const open = isFolded ? [] : children.map(worktreeRow);
@@ -290,32 +291,37 @@ export function renderTree(t) {
   setAgentOrder(order);
 
   return v_flex().size_full()
-    .child(v_flex().id("halo-tree").flex_1().min_h(0).px(6).pb(6).gap(4).overflow_y_scrollbar()
-      .child(h_flex().px(4).gap(6).items_center()
-        .child(div().flex_1().child(hud(t, "SPACES", `${list.length} agents`)))
-        .when(Boolean(shared("halo.hasWaypoint")), (el) => el.child(div().id("space-waypoint").size(24).rounded(6)
-          .flex().items_center().justify_center().cursor_pointer()
-          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.accent))
-          .tooltip("Waypoints (cmd-shift-n) · ctrl+s inside saves the focused folder")
-          .on_click(() => run("mod.open", { name: "waypoint" }))
-          .child(svg("mods/halo/icons/waypoint.svg").size(12))))
-        .child(div().id("space-new").size(24).rounded(6).flex().items_center().justify_center().cursor_pointer()
-          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.accent)).tooltip("New space: waypoints, repos or a typed path")
-          .on_click(() => run("mod.open", { name: "halo-space" }))
-          .child(svg("mods/workspace-chrome/plus.svg").size(12))))
+    // The space actions live in the brand row above (renderBrand), so the list starts here.
+    .child(v_flex().id("halo-tree").flex_1().min_h(0).px(6).pt(4).pb(6).gap(4).overflow_y_scrollbar()
+      .when(blocks.length === 0, (el) => el.child(v_flex().px(8).py(16).gap(4)
+        .child(div().text_size(12.5).text_color(t.muted).child("No spaces yet."))
+        .child(div().text_size(11.5).text_color(t.dim).child("+ above opens a repo, a waypoint or a typed path."))))
       .when(Boolean(waitingLane), (el) => el.child(waitingLane))
       .children(blocks).gap(14))
     .child(usage(t));
 }
 
+// Brand row icon buttons; the row drags the window, so a press stops there and stays a click.
+const brandButton = (t, id, glyph, tip, onClick) => div().id(id).size(24).rounded(6).flex().items_center().justify_center()
+  .cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
+  .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(onClick).child(svg(glyph).size(12));
+
 export function renderBrand(t) {
+  const count = agents().length;
   // Leaves the left 76px to the macOS traffic lights; elsewhere the tab bar draws the window buttons.
-  return h_flex().size_full().pl(window()?.platform === "macos" ? 84 : 18).pr(12).gap(8).items_center()
+  // The brand row also carries the space actions, so the list below needs no header row.
+  return h_flex().size_full().pl(window()?.platform === "macos" ? 84 : 18).pr(10).gap(4).items_center()
     // The brand is a window-drag area: the picker button stops the press so it stays a click.
     .child(h_flex().id("accent-pick").h(24).px(6).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).tooltip("Accent color")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => openMenu("accent", {}))
       .child(div().size(9).rounded(6).bg(t.accent).loop("opacity", { from: 0.45, to: 1, period: 2400 }))
-      .child(div().font_family(MONO).text_size(11.5).font_semibold().text_color(t.foreground).child("HALO")));
+      .child(div().font_family(MONO).text_size(11.5).font_semibold().text_color(t.foreground).child("HALO")))
+    .child(div().flex_1())
+    .child(div().font_family(MONO).text_size(10).text_color(t.dim).mr(4).child(`${count} agent${count === 1 ? "" : "s"}`))
+    .when(Boolean(shared("halo.hasWaypoint")), (el) => el.child(brandButton(t, "space-waypoint", "mods/halo/icons/waypoint.svg",
+      "Waypoints (cmd-shift-n) · ctrl+s inside saves the focused folder", () => run("mod.open", { name: "waypoint" }))))
+    .child(brandButton(t, "space-new", "mods/workspace-chrome/plus.svg", "New space: a repo, a waypoint or a typed path",
+      () => run("mod.open", { name: "halo-space" })));
 }

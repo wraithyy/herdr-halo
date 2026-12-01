@@ -160,7 +160,7 @@ export default class HaloMenu extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .children(items.map(([label, icon, , tone], i) => h_flex().id(`mi-${i}`).h(28).px(9).gap(9).items_center().rounded(5).cursor_pointer()
+      .children(items.map(([label, icon, , tone], i) => h_flex().id(`mi-${i}`).h(28).px(9).gap(9).items_center().rounded(6).cursor_pointer()
         .when(i === this.at, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.pick(items[i]))

@@ -1,7 +1,7 @@
-// Pane header for the halo layout: a HUD strip per pane. A working agent gets a slow,
-// faint scanner beam and a breathing core with what it is doing and a running clock; a
-// blocked one shows AWAITING INPUT; idle shows STANDBY with cache TTL. Plain terminals
-// get a quiet name/folder line. Motion is native (.loop); the timer only feeds the clock.
+// Pane header for the halo layout: a HUD strip per pane, led by the agent's halo ring (arc
+// = context, satellite while it works). Working adds a slow scanner beam, what it does and
+// a clock; blocked an amber sweep and the question; idle your move and the cache. Plain
+// terminals get a quiet name/folder line. Motion is native (.loop); the timer feeds the clock.
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -82,10 +82,18 @@ export default class HaloPane extends View {
       .children(BEAM_ALPHA.map((a) => div().w(slice).h_full().bg(`${t.accent}${a}`)));
   }
 
-  core(t, color, period) {
-    return div().relative().size(12).flex().items_center().justify_center()
-      .child(div().absolute().size(12).rounded(6).border(1).border_color(color).loop("opacity", { from: 0.1, to: 0.7, period: period * 1.6 }))
-      .child(div().size(6).rounded(3).bg(color).loop("opacity", { from: 0.35, to: 1, period }));
+  // halo's ring, drawn here because mods can't import across folders: the arc is the
+  // context used, a satellite orbits while the agent works.
+  ring(t, color, ctx, orbit) {
+    const step = ctx == null ? 0 : Math.max(1, Math.min(10, Math.round(ctx / 10)));
+    return div().relative().size(16).flex_none()
+      .child(svg(`mods/halo/icons/halo-${step}.svg`).absolute().top(0).left(0).size(16).text_color(color))
+      .when(orbit, (el) => el.child(svg("mods/halo/icons/halo-sat.svg").absolute().top(0).left(0).size(16).text_color(color).spin(2400)));
+  }
+
+  // The state word, sentence case: one line of type, not a shouting label.
+  state(color, text) {
+    return div().flex_none().font_family("Geist").text_size(11.5).font_semibold().text_color(color).child(text);
   }
 
   render() {
@@ -118,19 +126,17 @@ export default class HaloPane extends View {
     const tab = spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === p.tab);
     const elapsed = tab?.working_since ? clock(Date.now() - tab.working_since) : null;
     const ttlLeft = status?.exp ? status.exp * 1000 - Date.now() : null;
+    const ctx = status?.ctx ?? null;
     const right = (el) => el
-      // Context as halo's ring (mods can't import across folders, so the ring is drawn here).
-      .when(status?.ctx != null, (e) => e.child(div().id(`hp-ctx-${p.pane}`).flex_none().tooltip(`Context ${status.ctx}%`)
-        .child(svg(`mods/halo/icons/halo-${Math.max(1, Math.min(10, Math.round(status.ctx / 10)))}.svg`).size(14)
-          .text_color(status.ctx >= 80 ? t.blocked : status.ctx >= 60 ? t.ansi3 : t.muted))))
+      .when(ctx != null, (e) => e.child(div().flex_none().text_color(ctx >= 80 ? t.blocked : ctx >= 60 ? t.ansi3 : t.dim).child(`${ctx}%`)))
       .when(Boolean(this.hovered), (e) => e.children(this.buttons(t, p)));
 
     if (st === "working") {
       return right(base.bg(`${t.accent}0d`)
         .child(this.beam(t))
         .child(div().absolute().left(0).bottom(0).h(1).w_full().bg(`${t.accent}99`))
-        .child(this.core(t, t.accent, 2400))
-        .child(div().flex_none().font_semibold().text_color(t.accent).child("PROCESSING"))
+        .child(this.ring(t, t.accent, ctx, true))
+        .child(this.state(t.accent, "Working"))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family("Geist").text_color(t.foreground)
           .child(clean(term?.report?.msg) || where?.doing || name))
         .when(Boolean(elapsed), (e) => e.child(div().flex_none().text_color(t.accent).child(elapsed))));
@@ -146,8 +152,9 @@ export default class HaloPane extends View {
       return right(base.bg(amber("24")).border_b(2).border_color(t.blocked)
         .child(sweep)
         .child(div().absolute().left(0).top(0).w(3).h_full().bg(t.blocked))
-        .child(div().flex_none().ml(2).px(7).h(18).rounded(4).flex().items_center().bg(t.blocked)
-          .font_semibold().text_color(t.background).child("AWAITING INPUT"))
+        .child(div().ml(2).child(this.ring(t, t.blocked, ctx, false)))
+        .child(div().flex_none().px(7).h(18).rounded(4).flex().items_center().bg(t.blocked)
+          .font_family("Geist").text_size(11.5).font_semibold().text_color(t.background).child("Waiting on you"))
         .child(div().id(`hp-reply-${p.pane}`).flex_1().min_w(0).truncate().cursor_pointer().text_size(11.5).font_family("Geist")
           .text_color(t.foreground).hover((s) => s.text_color(t.blocked))
           .on_click((_e, cx) => { cx.stop_propagation(); run("mod.open", { name: "halo-reply" }); })
@@ -155,12 +162,12 @@ export default class HaloPane extends View {
     }
 
     const done = st === "done";
-    const ttl = ttlLeft == null ? null : ttlLeft <= 0 ? "TTL COLD" : `TTL ${clock(ttlLeft).replace(/:\d\d$/, "m")}`;
+    const ttl = ttlLeft == null ? null : ttlLeft <= 0 ? "cache cold" : `cache ${clock(ttlLeft).replace(/:\d\d$/, "m")}`;
+    const move = where?.waiting || where?.next;
     return right(base
-      .child(div().size(6).rounded(3).flex_none().bg(done ? t.done : t.dim))
-      .child(div().flex_none().font_semibold().text_color(done ? t.done : t.dim).child(done ? "COMPLETE" : "STANDBY"))
+      .child(this.ring(t, done ? t.done : t.dim, ctx, false))
       // The goal already heads the tree and the dock; here, your move (or where it runs).
-      .when(Boolean(where?.waiting || where?.next), (e) => e.child(div().flex_none().font_semibold().text_color(t.accent).child("YOUR MOVE")))
+      .child(this.state(move ? t.accent : done ? t.done : t.dim, move ? "Your move" : done ? "Done" : "Idle"))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family("Geist")
         .text_color(where?.waiting || where?.next ? t.foreground : t.muted)
         .child(where?.waiting || where?.next || folder(p.cwd) || name))

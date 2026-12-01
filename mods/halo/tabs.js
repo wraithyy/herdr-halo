@@ -89,15 +89,15 @@ const sideToggle = (child, on) => () => {
   run("layout.show", { id: "side" });
 };
 
-// One segmented control for every panel, each item tinted with its domain hue when on.
+// One segmented control for every panel. "On" is one look for all (a raised fill and
+// bright text), not a hue per panel: four colors in a row read as noise.
 function segment(t, items) {
-  return h_flex().id("panels").h(28).p(2).gap(2).items_center().rounded(6).border(1).border_color(t.border)
-    .children(items.map(([id, text, hue, on, tip, onClick]) => h_flex().id(`seg-${id}`).h(22).px(9).gap(6).items_center()
-      .rounded(6).cursor_pointer().tooltip(tip)
-      .when(on, (el) => el.bg(`${hue}1f`))
-      .hover((s) => s.bg(on ? `${hue}2e` : t.hover))
+  return h_flex().id("panels").h(28).p(2).gap(2).items_center().rounded(6).bg("#ffffff06").border(1).border_color(t.border)
+    .children(items.map(([id, text, on, tip, onClick]) => h_flex().id(`seg-${id}`).h(22).px(10).items_center()
+      .rounded(4).cursor_pointer().tooltip(tip)
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(onClick)
-      .child(div().size(5).rounded(3).bg(on ? hue : t.border))
       .child(div().text_size(11.5).text_color(on ? t.foreground : t.dim).child(text))));
 }
 // Shortcut modifier shown in tooltips (keys.json binds cmd on macOS, ctrl elsewhere).
@@ -151,19 +151,19 @@ export function renderTabs(view, t) {
       .on_mouse_down("left", stop).on_click(() => run("mod.open", { name: "halo-reply" }))
       .child(`${waiting} waiting`)))
     .when(Boolean(space), (el) => el.child(spaceBadge(t, space)).child(div().w(2)))
-    .child(h_flex().id("halo-tabs").flex_1().min_w(0).gap(4).overflow_x_scroll()
+    .child(h_flex().id("halo-tabs").flex_shrink(1).min_w(0).gap(4).overflow_x_scroll()
       .children(tabs.map((tab) => pill(t, tab, all, isAgent(tab), space?.id))))
-    // One "+" for everything new: four look-alike glyphs side by side read as one blur.
+    // "+" sits right after the tabs, where a new one appears; one menu for everything new.
     .child(button(t, "new-menu", "plus", "New terminal, Claude, task…", () => openMenu("new", {})))
-    .child(sep(t))
+    .child(div().flex_1())
     .child(segment(t, [
-      ["agent", "Agent", t[HUE.agent], p.panel, "Agent dock: context, activity, cache (follows the focused agent)", () => setPrefs({ panel: !p.panel })],
-      ["dev", "Dev", t[HUE.dev], p.devdock, "Dev dock: git, MRs, dev servers, ports", () => setPrefs({ devdock: !p.devdock })],
-      ["files", "Files", t.ansi6, sideOn && sideChild === "files", "File browser", sideToggle("files", sideOn && sideChild === "files")],
-      ["changes", "Diff", t[HUE.git], sideOn && sideChild === "changes", "Changes in this repo", sideToggle("changes", sideOn && sideChild === "changes")],
+      ["agent", "Agent", p.panel, "Agent dock: context, activity, cache (follows the focused agent)", () => setPrefs({ panel: !p.panel })],
+      ["dev", "Dev", p.devdock, "Dev dock: git, MRs, dev servers, ports", () => setPrefs({ devdock: !p.devdock })],
+      ["files", "Files", sideOn && sideChild === "files", "File browser", sideToggle("files", sideOn && sideChild === "files")],
+      ["changes", "Diff", sideOn && sideChild === "changes", "Changes in this repo", sideToggle("changes", sideOn && sideChild === "changes")],
     ]))
-    .when(Boolean(collieChip(t, stop)), (el) => el.child(collieChip(t, stop)))
     .child(sep(t))
+    .when(Boolean(collieChip(t, stop)), (el) => el.child(collieChip(t, stop)))
     .child(button(t, "agents-toggle", "layers", p.agents ? "Hide agent tabs" : "Show agent tabs",
       () => setPrefs({ agents: !p.agents }), p.agents))
     .child(button(t, "sidebar-toggle", "panel-left", "Toggle sidebar", () => run("layout.toggle", { id: "sidebar" }), !sidebarHidden))

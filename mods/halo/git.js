@@ -73,6 +73,18 @@ async function repoOf(s, all) {
   return null;
 }
 
+// An ssh remote may name a Host alias from the user's ssh config (git@gitlab-work:group/app):
+// `ssh -G` resolves it to the real hostname without connecting. Asked once per alias.
+const sshHosts = new Map();
+async function realHost(host) {
+  if (!host || host.includes(".")) return host;
+  if (!sshHosts.has(host)) {
+    const r = await run_("ssh", ["-G", host]);
+    sshHosts.set(host, /^hostname (\S+)$/m.exec(r?.stdout ?? "")?.[1]?.toLowerCase() ?? host);
+  }
+  return sshHosts.get(host);
+}
+
 // Local facts (checkout, worktree, branch) come for any repo; MR and pipeline only for a
 // remote on GitLab or GitHub.
 async function spaceInfo(s, all, gitlabHosts) {
@@ -84,7 +96,8 @@ async function spaceInfo(s, all, gitlabHosts) {
     run_("git", ["-C", folder, "remote", "get-url", "origin"]),
     run_("git", ["-C", folder, "branch", "--show-current"]),
   ]);
-  const remote = parseRemote(remoteR?.stdout);
+  const parsed = parseRemote(remoteR?.stdout);
+  const remote = parsed ? { ...parsed, host: await realHost(parsed.host) } : null;
   const branch = branchR?.stdout.trim() || null;
   const local = { ...found.local, branch };
   const provider = providerOf(remote?.host, gitlabHosts);

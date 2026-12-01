@@ -15,8 +15,9 @@ teal-tinted borders (`#00e8c624`), radius 10-12, accent `#00e8c6`, built-in them
 with the Catppuccin Mocha palette inline in the layout's `colors` (no theme file), window
 blur on, own title bar with macOS traffic lights at 18,16.
 
-- **Sidebar** (280 px): brand row `HALO // AGENT CONSOLE` (46 px, drags the window). Below,
-  `SPACES` with a waypoint button (only when the waypoint mod is installed) and `+`.
+- **Sidebar** (280 px): brand row (46 px, drags the window): the HALO mark (accent picker),
+  the agent count, a waypoint button (only when the waypoint mod is installed) and `+`
+  (new space). The list starts right under it; with no spaces it says how to add one.
   - Each space is a heading, not a box: folder glyph (accent when shown) and name in 14 px
     semibold over a hairline (accent for the shown space), its branch only when shown. Its MR
     (`!23` + pipeline glyph) and first port (`:5173 +1`) sit in the heading as small badges.
@@ -42,8 +43,10 @@ blur on, own title bar with macOS traffic lights at 18,16.
   - the space as a heading: folder (or branch) glyph in accent, name over its branch, closed
     by a divider, so it never reads as a tab;
   - tab pills (agent tabs with a small halo and the title's first words, hideable);
-  - `+` (menu: new terminal, new Claude, new task, openr), the Agent / Dev / Files / Diff
-    switch, agent tabs, sidebar.
+  - `+` right after the tabs (menu: new terminal, new Claude, new task, openr);
+  - on the right: the Agent / Dev / Files / Diff switch (one "on" look for all), Collie as a
+    phone icon with a status dot (green: phone live, amber: an agent waits), agent tabs,
+    sidebar.
 - **Panes**: each with a 26 px HUD header (see below), radius 10, teal focus border.
 - **Agent dock** (400 px, right), foldable sections in one or two columns (layout icon at
   the bottom):
@@ -71,16 +74,15 @@ blur on, own title bar with macOS traffic lights at 18,16.
 
 ## How it behaves
 
-- **working**:
-  - Tree: a satellite orbiting a faint ring (one SVG, `.spin(2400)`).
-  - Pane header: `PROCESSING`, a slow scanner beam sweeping the strip (6 s, stepped alpha
-    slices), a breathing core, the agent's current message and a mm:ss clock.
-- **blocked**:
-  - Tree: the satellite parked on a solid amber ring with a pulsing halo.
-  - Pane header: a solid amber `AWAITING INPUT` label, an amber edge bar, a slower amber
-    sweep and the question, which is clickable and opens the reply dialog.
-- **done**: green `COMPLETE`.
-- **idle**: `STANDBY` with cache TTL (amber under 5 minutes).
+- **Pane header**: led by the agent's halo ring (16 px; arc = context, satellite while
+  working) and the state in sentence case, context % on the right.
+  - **working**: `Working`, a slow scanner beam sweeping the strip (6 s, stepped alpha
+    slices), the agent's current message and a mm:ss clock.
+  - **blocked**: a solid amber `Waiting on you` chip, an amber edge bar, a slower amber sweep
+    and the question, which is clickable and opens the reply dialog.
+  - **done** / **idle**: `Done` / `Idle`, or `Your move` with what you should do next, and
+    the cache TTL (amber under 5 minutes).
+  - Tree: the same ring per agent (see Sidebar).
 - **Clicks**:
   - A space switches to it. Its chevron folds the card.
   - An agent focuses it.
