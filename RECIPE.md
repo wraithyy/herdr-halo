@@ -21,7 +21,13 @@ blur on, own title bar with macOS traffic lights at 18,16.
     semibold over a hairline (accent for the shown space), its branch only when shown. Its MR
     (`!23` + pipeline glyph) and first port (`:5173 +1`) sit in the heading as small badges.
     Worktree actions are in its right-click menu.
-  - Worktree spaces hang under their repo's space on a rail, named by their branch.
+  - Worktrees belong to their repo, never a space of their own:
+    - an open one is a branch row inside the repo (branch glyph and name, accent while
+      shown), its agents under it;
+    - under the shown repo, its worktrees nobody has open (one click opens one) and
+      `+ New worktree` (Herdr's worktree dialog); other repos show a `⎇ N` count;
+    - a worktree whose repo has no space stands in for the repo (its name, branch beside).
+    Git is read again as soon as a space opens or closes.
   - Each agent is one line: its halo, the task, the cache TTL (dim, amber or red when it
     is about to go cold). The halo is a ring around the program's glyph (Claude, Codex, ...):
     the arc is the context used, the color its status; a satellite orbits it while it works,
@@ -55,8 +61,10 @@ blur on, own title bar with macOS traffic lights at 18,16.
     earlier" above them). Tags dim except edit and error.
   - Changes: one line, `N files +a −d`.
 - **Dev dock** (380 px):
-  - GIT: this branch with its MR/PR, pipeline, OPEN and REVIEW WITH CLAUDE buttons; the
-    review queue and your MRs, grouped by project, each MR with its pipeline. The shown
+  - Git: this branch (branch, pipeline pill, the MR title, merge state in words, Review
+    with Claude and Open buttons; without an MR, Create MR opens the provider's form); the
+    review queue and your MRs, grouped by project, each MR with its age and pipeline glyph
+    (untouched for a month: dimmed). The shown
     space's project comes first, tinted and marked `this space`; its branch's MR says
     `this branch`.
   - DEV: this space's SERVERS, and OTHER APPS on dev ports with a warning.

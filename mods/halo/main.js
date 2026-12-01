@@ -2,7 +2,7 @@
 // brand, tree, tabs, dock (agent), devdock (git, servers, ports).
 
 import { View } from "gpui-kit";
-import { theme, nextCommand, props, checking, readTextFile, appHome, shared, setShared } from "herdr";
+import { theme, nextCommand, props, checking, readTextFile, appHome, shared, setShared, spaces } from "herdr";
 import { prefs, setPrefs } from "./lib.js";
 import { renderTree, renderBrand } from "./tree.js";
 import { renderTabs } from "./tabs.js";
@@ -66,6 +66,12 @@ export default class Halo extends View {
 
   render(cx) {
     const t = withAccent(theme());
+    // A space opened or closed (a new worktree, say): read git now, not at the next minute.
+    if (this.role === "tabs" && !checking()) {
+      const key = spaces().map((s) => s.id).join(",");
+      if (this.spacesKey !== undefined && key !== this.spacesKey) cx.spawn(async () => pollGit().catch(() => null));
+      this.spacesKey = key;
+    }
     if (this.role === "brand") return renderBrand(t);
     if (this.role === "tabs") return renderTabs(this, t);
     if (this.role === "dock") return renderDock(this, t, cx, "agent");

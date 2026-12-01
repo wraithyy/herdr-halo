@@ -145,3 +145,17 @@ test("activity groups into turns, newest first, events in order", () => {
   ]);
   expect(groupTurns([])).toEqual([]);
 });
+
+import { parseWorktrees } from "./parse.js";
+
+test("worktree list keeps linked worktrees with a branch", () => {
+  const text = [
+    "worktree /r/app\nHEAD a\nbranch refs/heads/main",
+    "worktree /w/app/fix\nHEAD b\nbranch refs/heads/fix/login",
+    "worktree /r/app/.claude/worktrees/agent-1\nHEAD c\nbranch refs/heads/feat/x",
+    "worktree /private/tmp/scratch/wt\nHEAD d\ndetached",
+    "worktree /w/app/gone\nHEAD e\nbranch refs/heads/gone\nprunable gitdir file points to non-existent location",
+  ].join("\n\n") + "\n";
+  expect(parseWorktrees(text, "/r/app")).toEqual([{ path: "/w/app/fix", branch: "fix/login" }]);
+  expect(parseWorktrees("", "/r")).toEqual([]);
+});

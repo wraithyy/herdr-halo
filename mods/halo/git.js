@@ -6,8 +6,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, run, spaces, panes, shared, setShared, notify } from "herdr";
-import { MONO, HUE, openMenu, prefs, setPrefs, folded, toggleFold } from "./lib.js";
-import { parseRemote, providerOf, pipelineFinished, rollupStatus, loggedInHosts, groupByProject, parseRevParse, pipelinesByRef } from "./parse.js";
+import { MONO, openMenu, prefs, setPrefs, folded, toggleFold } from "./lib.js";
+import { parseRemote, providerOf, pipelineFinished, rollupStatus, loggedInHosts, groupByProject, parseRevParse, pipelinesByRef, parseWorktrees } from "./parse.js";
 import { openUrl } from "./os.js";
 
 export const GIT_POLL_MS = 60000;
@@ -24,7 +24,7 @@ function shapeMr(m) {
   return {
     id: `!${m.iid}`, ref: m.references?.full ?? `!${m.iid}`, title: m.title, url: m.web_url,
     branch: m.source_branch, status: m.detailed_merge_status ?? m.merge_status, draft: Boolean(m.draft),
-    notes: m.user_notes_count ?? 0,
+    notes: m.user_notes_count ?? 0, author: m.author?.username ?? null, updated: m.updated_at ?? null,
   };
 }
 
@@ -134,10 +134,10 @@ async function gitlabHostQueues(gitlabHost, previous) {
   };
 }
 
-const PR_FIELDS = ["--state=open", "--limit=20", "--json", "number,title,url,repository,isDraft,author"];
+const PR_FIELDS = ["--state=open", "--limit=20", "--json", "number,title,url,repository,isDraft,author,updatedAt"];
 const shapePr = (p) => ({
   id: `#${p.number}`, ref: `${p.repository?.nameWithOwner ?? ""}#${p.number}`, title: p.title, url: p.url,
-  draft: Boolean(p.isDraft), author: p.author?.login, host: "github.com",
+  draft: Boolean(p.isDraft), author: p.author?.login, host: "github.com", updated: p.updatedAt ?? null,
 });
 
 let ghLogin = null; // gh's logged-in user, asked once
@@ -168,12 +168,25 @@ async function queues(gitlabHosts, previous) {
 }
 
 let polling = false;
+let again = false; // asked while a poll ran: run once more after it
 let authHosts = null; // glab's logged-in hosts, asked once
 
 export async function pollGit() {
-  if (polling) return;
+  if (polling) { again = true; return; }
   polling = true;
-  try { await pollGitOnce(); } finally { polling = false; }
+  try {
+    do { again = false; await pollGitOnce(); } while (again);
+  } finally { polling = false; }
+}
+
+// Each repo's linked worktrees, keyed by its main checkout: { "/r/app": [{ path, branch }] }.
+async function worktreesOf(bySpace) {
+  const mains = [...new Set(Object.values(bySpace).map((g) => g.main).filter(Boolean))];
+  const lists = await Promise.all(mains.map(async (main) => {
+    const r = await run_("git", ["-C", main, "worktree", "list", "--porcelain"]);
+    return [main, r ? parseWorktrees(r.stdout, main) : []];
+  }));
+  return Object.fromEntries(lists);
 }
 
 async function pollGitOnce() {
@@ -190,8 +203,8 @@ async function pollGitOnce() {
   const gitlabHosts = [...new Set([...authHosts,
     ...Object.values(bySpace).filter((x) => x.provider === "gitlab" && !x.error).map((x) => x.host)])];
   const before = shared("halo.git") ?? {};
-  const [q, pipes] = await Promise.all([queues(gitlabHosts, before), projectPipelines(bySpace, before.pipelines)]);
-  const next = { bySpace, ...q, pipelines: pipes };
+  const [q, pipes, worktrees] = await Promise.all([queues(gitlabHosts, before), projectPipelines(bySpace, before.pipelines), worktreesOf(bySpace)]);
+  const next = { bySpace, ...q, pipelines: pipes, worktrees };
   const toasted = new Set();
   for (const [id, info] of Object.entries(bySpace)) {
     const was = before.bySpace?.[id]?.pipeline?.status;
@@ -213,6 +226,10 @@ const PIPE_COLOR = (t, s) => ({ success: t.done, failed: t.blocked, canceled: t.
 
 export function gitOf(spaceId) {
   return shared("halo.git")?.bySpace?.[spaceId] ?? null;
+}
+
+export function worktreesOfRepo(main) {
+  return shared("halo.git")?.worktrees?.[main] ?? [];
 }
 
 // Pipeline status as a small pill: glyph + word, tinted with its color.
@@ -252,35 +269,52 @@ export function treeGitBadge(t, spaceId) {
 }
 
 // Sentence-case actions; the primary one is filled, the other a ghost.
-const smallButton = (t, id, label, onClick, primary = false) => div().id(id).h(24).px(9).rounded(6).flex().items_center().cursor_pointer()
+const smallButton = (t, id, label, onClick, primary = false) => div().id(id).h(26).px(10).rounded(6).flex().items_center().cursor_pointer()
   .border(1).border_color(primary ? t.input : t.border).when(primary, (el) => el.bg(t.hover))
   .text_size(11.5).text_color(primary ? t.foreground : t.muted)
   .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
 
+// Age of an ISO date in one unit ("5m", "3h", "4d", "2w", "7mo", "2y"); empty when unknown.
+const ageMs = (iso) => { const ms = Date.parse(iso ?? ""); return Number.isFinite(ms) ? Math.max(0, Date.now() - ms) : null; };
+function since(iso) {
+  const ms = ageMs(iso);
+  if (ms == null) return "";
+  const m = ms / 60000;
+  const [n, u] = m < 60 ? [m, "m"] : m < 1440 ? [m / 60, "h"] : m < 20160 ? [m / 1440, "d"]
+    : m < 86400 ? [m / 10080, "w"] : m < 525600 ? [m / 43200, "mo"] : [m / 525600, "y"];
+  return `${Math.max(1, Math.floor(n))}${u}`;
+}
+const STALE_MS = 30 * 24 * 3600 * 1000;
+
+// A queue row: number, title, then fixed columns so rows line up: age, pipeline glyph.
+// The MR of the shown branch gets an accent dot; the tooltip carries author and project.
 function mrRow(t, mr, key, here) {
   const status = pipelineOf(mr);
-  const mine = here?.branch && mr.branch === here.branch;
-  return h_flex().id(`${key}-${mr.ref}`).h(26).ml(14).pl(8).pr(4).gap(8).items_center().rounded(4).cursor_pointer()
-    .border_l(1).border_color(mine ? t.accent : t.border)
-    .hover((s) => s.bg(t.hover)).tooltip(`Open ${mr.ref}`).on_click(() => openUrl(mr.url))
+  const mine = Boolean(here?.branch) && mr.branch === here.branch;
+  // Untouched for a month: still listed, but it shouldn't pull the eye.
+  const stale = (ageMs(mr.updated) ?? 0) > STALE_MS;
+  const tip = [mr.ref, mr.author ? `by ${mr.author}` : null, mr.updated ? `updated ${since(mr.updated)} ago` : null,
+    status ? `pipeline ${PIPE_WORD[status] ?? status}` : null].filter(Boolean).join(" · ");
+  return h_flex().id(`${key}-${mr.ref}`).h(28).pl(16).pr(6).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(t.hover)).tooltip(tip).on_click(() => openUrl(mr.url))
     .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("mr", { id: mr.id, url: mr.url }); })
-    .child(div().w(48).flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(mr.id))
-    .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(mr.draft ? t.dim : t.foreground).child(mr.title))
-    .when(mr.draft, (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child("draft")))
-    .when(Boolean(mine), (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.accent).child("this branch")))
-    .when(Boolean(status), (el) => el.child(pipePill(t, status, { compact: true })));
+    .child(div().w(6).flex_none().child(mine ? div().size(6).rounded(3).bg(t.accent) : div()))
+    .child(div().w(40).flex_none().font_family(MONO).text_size(10).text_color(mine ? t.accent : t.dim).child(mr.id))
+    .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(mr.draft || stale ? t.dim : t.foreground)
+      .child(mr.draft ? `Draft · ${mr.title.replace(/^draft:\s*/i, "")}` : mr.title))
+    .child(div().w(30).flex_none().flex().justify_end().font_family(MONO).text_size(10).text_color(t.dim).child(since(mr.updated)))
+    .child(div().w(12).flex_none().flex().justify_center().when(Boolean(status), (el) => el.child(pipeGlyph(t, status))));
 }
 
-// One block per project: a bold name with its group path, then its MRs.
-// A project header folds its MRs on click; right-click hides the project everywhere.
+// One block per project: its name with its group path, then its MRs. The header folds it;
+// right-click hides the project everywhere. The shown space's project sits on a tint.
 function projectBlock(t, g, key, hideKey, here, host) {
   const id = `p:${key}:${hideKey}`;
   const isFolded = folded(id);
   const current = Boolean(here) && hideKey === here.key;
-  return v_flex().gap(2)
-    // The project of the shown space stands out: tinted, accent name, tagged.
-    .when(current, (el) => el.p(4).rounded(6).bg(`${t.accent}0f`).border(1).border_color(`${t.accent}33`))
-    .child(h_flex().id(id).h(24).gap(7).items_center().rounded(4).cursor_pointer()
+  return v_flex().gap(1)
+    .when(current, (el) => el.py(4).rounded(8).bg(`${t.accent}0d`))
+    .child(h_flex().id(id).h(26).px(4).gap(7).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => toggleFold(id))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("project", { key: hideKey }); })
@@ -288,7 +322,7 @@ function projectBlock(t, g, key, hideKey, here, host) {
       .child(div().flex_none().text_size(12.5).font_semibold().text_color(current ? t.accent : t.foreground).child(g.name))
       .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10).text_color(t.dim).child(current ? "this space" : g.parent))
       .when(Boolean(host), (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(host)))
-      .child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(String(g.items.length))))
+      .child(div().flex_none().w(18).flex().justify_end().font_family(MONO).text_size(10).text_color(t.muted).child(String(g.items.length))))
     .when(!isFolded, (el) => el.children(g.items.map((mr) => mrRow(t, mr, key, current ? here : null))));
 }
 
@@ -322,48 +356,78 @@ function byProject(t, list, key) {
   const shown = groups.filter((g) => !hidden.has(projectKey(g.items[0])))
     .sort((a, b) => (projectKey(b.items[0]) === here?.key) - (projectKey(a.items[0]) === here?.key));
   const hiddenHere = groups.length - shown.length;
-  return v_flex().gap(8)
+  return v_flex().gap(6)
     .children(shown.map((g) => projectBlock(t, g, key, projectKey(g.items[0]), here, hostTag?.(g.host))))
-    .when(hiddenHere > 0, (el) => el.child(div().id(`unhide-${key}`).h(22).flex().items_center().cursor_pointer()
+    .when(hiddenHere > 0, (el) => el.child(div().id(`unhide-${key}`).h(22).px(4).flex().items_center().cursor_pointer()
       .text_size(11.5).text_color(t.dim).hover((s) => s.text_color(t.foreground))
       .tooltip("Show every hidden project again")
       .on_click(() => setPrefs({ hiddenProjects: [] }))
       .child(`${hiddenHere} hidden project${hiddenHere === 1 ? "" : "s"} · show`)));
 }
 
-// GIT › MR of the shown space.
+// Where to open a new MR / PR for a branch, in the browser (nothing is created here).
+function newMrUrl(g) {
+  const b = encodeURIComponent(g.branch);
+  return g.provider === "github"
+    ? `https://github.com/${g.repo}/compare/${b}?expand=1`
+    : `https://${g.host}/${g.repo}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${b}`;
+}
+
+const MERGE_WORD = { mergeable: "ready to merge", can_be_merged: "ready to merge", approved: "approved",
+  "review required": "review required", "changes requested": "changes requested", not_approved: "needs approval",
+  ci_must_pass: "waits for CI", discussions_not_resolved: "open threads", draft_status: "draft", conflict: "has conflicts",
+  broken_status: "has conflicts", need_rebase: "needs rebase", checking: "checking" };
+const MERGE_OK = new Set(["mergeable", "can_be_merged", "approved"]);
+
+// GIT › This branch: the shown space's branch, its MR / PR and pipeline, and what to do.
 export function mrSection(t) {
   const space = spaces().find((s) => s.active);
   const g = space ? gitOf(space.id) : null;
   if (!g?.provider) return null;
-  if (g.error) return { summary: "offline", body: div().font_family(MONO).text_size(10).text_color(t.dim).child(`${g.error.toUpperCase()} · VPN?`) };
+  const kind = g.provider === "github" ? "PR" : "MR";
+  const where = g.provider === "github" ? "GitHub" : "GitLab";
+  if (g.error) {
+    return { summary: "offline", body: div().text_size(11.5).text_color(t.dim).child(`${where} didn't answer. On the VPN?`) };
+  }
   const status = g.pipeline?.status;
-  const body = v_flex().gap(8)
-    .child(h_flex().gap(8).items_center()
-      .child(svg("mods/workspace-chrome/git-branch.svg").size(12).text_color(t.muted))
-      .child(div().font_family(MONO).text_size(10).text_color(t.foreground).child(g.branch))
-      .child(div().flex_1())
-      .when(Boolean(status), (el) => el.child(div().id("pipe-open").cursor_pointer().tooltip("Open the pipeline")
-        .on_click(() => openUrl(g.pipeline.url)).child(pipePill(t, status)))))
-    .child(g.mr
-      ? v_flex().gap(6)
-        .child(div().text_size(14).font_medium().text_color(t.foreground).child(`${g.mr.id} ${g.mr.title}`))
+  const branchLine = h_flex().gap(7).items_center()
+    .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none().text_color(t.dim))
+    .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(t.muted).child(g.branch))
+    .when(Boolean(status), (el) => el.child(div().id("pipe-open").flex_none().cursor_pointer().tooltip("Open the pipeline")
+      .on_click(() => openUrl(g.pipeline.url)).child(pipePill(t, status))));
+  if (!g.mr) {
+    return {
+      summary: status ? `no ${kind} · ${PIPE_WORD[status] ?? status}` : `no ${kind}`,
+      summaryColor: status ? PIPE_COLOR(t, status) : null,
+      body: v_flex().gap(10).child(branchLine)
         .child(h_flex().gap(8).items_center()
-          .child(div().font_family(MONO).text_size(10).text_color(g.mr.status === "mergeable" ? t.done : t.ansi3).child(g.mr.status ?? ""))
-          .when(g.mr.draft, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.dim).child("draft")))
-          .when(g.mr.notes > 0, (el) => el.child(div().font_family(MONO).text_size(10).text_color(t.dim).child(`${g.mr.notes} note${g.mr.notes === 1 ? "" : "s"}`)))
-          .child(div().flex_1())
-          .child(smallButton(t, "mr-open", `Open in ${g.provider === "github" ? "GitHub" : "GitLab"}`, () => openUrl(g.mr.url)))
-          .child(smallButton(t, "mr-review", "Review with Claude", () => run("tab.new",
-            { argv: ["claude"], name: `review ${g.mr.id}`, task: `Review this merge request and report findings: ${g.mr.url}` }), true)))
-      : div().text_size(11.5).text_color(t.dim).child(`No open ${g.provider === "github" ? "PR" : "MR"} for this branch`));
-  return { summary: g.mr ? `${g.mr.id}${status ? ` · ${status}` : ""}` : status ?? "no MR", summaryColor: status ? PIPE_COLOR(t, status) : null, body };
+          .child(div().flex_1().text_size(12.5).text_color(t.dim).child(`No ${kind} for this branch yet.`))
+          .child(smallButton(t, "mr-create", `Create ${kind}`, () => openUrl(newMrUrl(g)), true))),
+    };
+  }
+  const merge = MERGE_WORD[g.mr.status] ?? (g.mr.status || "").replace(/_/g, " ");
+  const facts = [merge, g.mr.draft ? "draft" : null, g.mr.notes > 0 ? `${g.mr.notes} note${g.mr.notes === 1 ? "" : "s"}` : null].filter(Boolean);
+  const body = v_flex().gap(10)
+    .child(branchLine)
+    .child(v_flex().gap(4)
+      .child(h_flex().gap(8).items_start()
+        .child(div().flex_none().pt(2).font_family(MONO).text_size(11.5).text_color(t.dim).child(g.mr.id))
+        .child(div().flex_1().min_w(0).text_size(14).font_medium().text_color(t.foreground).child(g.mr.title)))
+      .when(facts.length > 0, (el) => el.child(h_flex().gap(6).items_center()
+        .children(facts.map((f, i) => div().text_size(11.5)
+          .text_color(i === 0 && MERGE_OK.has(g.mr.status) ? t.done : t.dim).child(i ? `· ${f}` : f))))))
+    .child(h_flex().gap(8)
+      .child(smallButton(t, "mr-review", "Review with Claude", () => run("tab.new",
+        { argv: ["claude"], name: `review ${g.mr.id}`, task: `Review this merge request and report findings: ${g.mr.url}` }), true))
+      .child(smallButton(t, "mr-open", `Open in ${where}`, () => openUrl(g.mr.url))));
+  return { summary: `${g.mr.id}${status ? ` · ${PIPE_WORD[status] ?? status}` : ""}`, summaryColor: status ? PIPE_COLOR(t, status) : null, body };
 }
 
 export function reviewsSection(t) {
   const list = shared("halo.git")?.reviews ?? [];
   if (!list.length) return null;
-  return { summary: `${visible(list).length} to review`, summaryColor: t.ansi3, body: byProject(t, list, "rev") };
+  const n = visible(list).length;
+  return { summary: `${n} waiting`, summaryColor: n ? t.ansi3 : null, body: byProject(t, list, "rev") };
 }
 
 export function mineSection(t) {

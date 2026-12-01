@@ -94,8 +94,8 @@ export function foreignSection(t) {
     summary: `${list.length} on dev ports`,
     summaryColor: t.ansi3,
     body: v_flex().gap(4)
-      .child(div().font_family(MONO).text_size(10).text_color(t.ansi3)
-        .child("NOT STARTED FROM HERDR · a check against these ports may hit the wrong app"))
+      .child(div().text_size(11.5).text_color(t.ansi3)
+        .child("Not started from Herdr. A check against these ports may hit the wrong app."))
       .children(list.map((l) => serverRow(t, l, { canStop: true }))),
   };
 }

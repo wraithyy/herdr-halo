@@ -5,7 +5,7 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, terminals, run, setAgentOrder, openOverlay, shared, window } from "herdr";
 import { treePortsBadge } from "./servers.js";
-import { treeGitBadge, gitOf } from "./git.js";
+import { treeGitBadge, gitOf, worktreesOfRepo } from "./git.js";
 import { nestWorktrees } from "./parse.js";
 import { openMenu } from "./lib.js";
 import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, hud, clean, folded, toggleFold } from "./lib.js";
@@ -122,6 +122,36 @@ function agentRow(t, a, terminal, all, opts = {}) {
       .text_color(t.dim).child(`+${allSubs.length - SUBAGENTS_SHOWN} more subagents`)));
 }
 
+// A repo's worktrees that no space has open (open ones show as nested spaces).
+function closedWorktrees(g) {
+  const open = new Set(spaces().map((x) => gitOf(x.id)?.top).filter(Boolean));
+  return worktreesOfRepo(g.main).filter((w) => !open.has(w.path));
+}
+
+const WORKTREES_SHOWN = 3;
+const WORKTREE_DIALOG = { new: { width: 440, height: 260 } };
+
+// Under the shown repo: its worktrees nobody has open, one click opens one as a space
+// (it then nests here, named by its branch), and a line to make a new one.
+function worktreeList(t, s, g) {
+  const list = closedWorktrees(g);
+  const all = !folded(`wt:${s.id}`, true);
+  const shown = all ? list : list.slice(0, WORKTREES_SHOWN);
+  const line = (id, glyph, text, tip, onClick, color = t.muted) => h_flex().id(id).h(24).pl(6).pr(6).gap(8).items_center()
+    .rounded(6).cursor_pointer().hover((st) => st.bg(t.hover)).tooltip(tip).on_click(onClick)
+    .child(div().w(24).flex_none().flex().justify_center().child(svg(`mods/workspace-chrome/${glyph}.svg`).size(11).text_color(t.dim)))
+    .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(color).child(text));
+  return v_flex().pl(14).gap(0)
+    .children(shown.map((w) => line(`wt-${w.path}`, "git-branch", w.branch, `Open ${w.path} as a space`,
+      () => run("space.new", { folder: w.path, focus: true }))))
+    .when(list.length > WORKTREES_SHOWN, (el) => el.child(div().id(`wt-more-${s.id}`).h(20).pl(44).flex().items_center()
+      .cursor_pointer().text_size(10).text_color(t.dim).hover((st) => st.text_color(t.foreground))
+      .on_click(() => toggleFold(`wt:${s.id}`, true))
+      .child(all ? "Show fewer" : `${list.length - WORKTREES_SHOWN} more worktrees`)))
+    .child(line(`wt-new-${s.id}`, "plus", "New worktree", "A new branch in its own folder, opened as a space",
+      () => openOverlay({ mod: "worktree", kind: "dialog", ...WORKTREE_DIALOG.new, props: { space: s.id, action: "new" } }), t.dim));
+}
+
 // A space is a heading over its agents, not a box: glyph, name, its git and ports as small
 // badges, a hairline under it (accent for the shown space). Worktree actions live in its
 // right-click menu (Herdr's own).
@@ -129,7 +159,9 @@ function spaceHeader(t, s, isFolded, count, nested, foldDefault) {
   const g = gitOf(s.id);
   const isWorktree = Boolean(g?.worktree);
   const branch = g?.branch ?? s.branch;
-  const title = isWorktree && branch ? branch : s.name;
+  // A worktree whose repo has no space stands in for the repo: its name, its branch beside.
+  const title = isWorktree ? g.main.split("/").pop() : s.name;
+  const showBranch = Boolean(branch) && (s.active || isWorktree);
   const fold = div().id(`fold-${s.id}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
     .when(count > 0, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover))
       .tooltip(isFolded ? "Show agents" : "Hide agents").on_click(() => toggleFold(`t:${s.id}`, foldDefault)))
@@ -143,16 +175,22 @@ function spaceHeader(t, s, isFolded, count, nested, foldDefault) {
     .child(svg(`mods/workspace-chrome/${isWorktree ? "git-branch" : "folder"}.svg`).size(nested ? 12 : 13).flex_none()
       .text_color(s.active ? t.accent : t.dim))
     .child(div().flex_shrink(1).min_w(0).truncate().text_size(nested ? 12.5 : 14).font_semibold()
-      .when(isWorktree, (el) => el.font_family(MONO).text_size(12.5))
       .text_color(s.active ? t.foreground : t.muted).child(title))
-    // The branch only where you are; elsewhere it is noise.
-    .when(s.active && !isWorktree && Boolean(branch), (el) => el.child(div().flex_1().min_w(0).truncate()
-      .font_family(MONO).text_size(10).text_color(t.dim).child(branch)))
-    .when(!(s.active && !isWorktree && branch), (el) => el.child(div().flex_1()))
+    // The branch only where you are (or for a worktree, where it is the point); else noise.
+    .when(showBranch, (el) => el.child(div().flex_1().min_w(0).truncate()
+      .font_family(MONO).text_size(10).text_color(isWorktree ? t.muted : t.dim).child(branch)))
+    .when(!showBranch, (el) => el.child(div().flex_1()))
     .when(isFolded && count > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(`${count}`))
       .when(s.status != null && s.status !== "idle", (e) => e.child(dot(t, s.status, 6))));
   // Badges sit beside the row, not in it: a click on one must not also switch space.
-  const badges = [treeGitBadge(t, s.id), treePortsBadge(t, s.id)].filter(Boolean);
+  const wtCount = !s.active && g && !isWorktree ? closedWorktrees(g).length : 0;
+  const wtBadge = wtCount === 0 ? null : h_flex().id(`wt-count-${s.id}`).flex_none().h(20).px(5).gap(3).items_center().rounded(4)
+    .cursor_pointer().hover((st) => st.bg(t.hover))
+    .tooltip(`${wtCount} worktree${wtCount === 1 ? "" : "s"} not open · open the space to list them`)
+    .on_click(() => run("space.select", { id: s.id }))
+    .child(svg("mods/workspace-chrome/git-branch.svg").size(10).text_color(t.dim))
+    .child(div().font_family(MONO).text_size(10).text_color(t.dim).child(String(wtCount)));
+  const badges = [wtBadge, treeGitBadge(t, s.id), treePortsBadge(t, s.id)].filter(Boolean);
   return v_flex()
     .child(h_flex().gap(2).items_center().child(fold).child(row).children(badges))
     .child(div().h(1).ml(20).bg(s.active ? `${t.accent}55` : t.border));
@@ -202,15 +240,44 @@ export function renderTree(t) {
     if (!order.includes(a.address)) order.push(a.address);
     return agentRow(t, a, byAddress.get(a.address), all, { ...opts, index: order.indexOf(a.address) + 1, stale: stale(a) });
   };
-  const section = (s, nested) => {
+  // An open worktree is a branch inside its repo, not a space of its own: a branch glyph and
+  // name on one row (accent while shown), its agents under it.
+  const worktreeRow = (c) => {
+    const g = gitOf(c.id);
+    const agentsHere = sorted(c.id).filter((a) => a.status !== "blocked").map((a) => row(a));
+    const badges = [treeGitBadge(t, c.id), treePortsBadge(t, c.id)].filter(Boolean);
+    return v_flex().gap(1)
+      .child(h_flex().gap(2).items_center()
+        .child(h_flex().id(`sp-${c.id}`).flex_1().min_w(0).h(26).pl(6).pr(6).gap(8).items_center().rounded(6).cursor_pointer()
+          .when(c.active, (el) => el.bg(t.selected))
+          .hover((st) => st.bg(c.active ? t.selected : t.hover))
+          .tooltip(`Worktree · ${g?.top ?? c.folder ?? c.name}`)
+          .on_click(() => run("space.select", { id: c.id }))
+          .on_mouse_down("right", () => openOverlay({ mod: "menu", kind: "popup", width: 200, height: 290, props: { tab: "space", target: { id: c.id } } }))
+          .child(div().w(24).flex_none().flex().justify_center()
+            .child(svg("mods/workspace-chrome/git-branch.svg").size(11).text_color(c.active ? t.accent : t.muted)))
+          .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5)
+            .text_color(c.active ? t.foreground : t.muted).child(g?.branch ?? c.branch ?? c.name)))
+        .children(badges))
+      .when(agentsHere.length > 0, (el) => el.child(v_flex().pl(16).gap(1).children(agentsHere)));
+  };
+
+  const section = (s, children = []) => {
     const mine = sorted(s.id);
+    // Shown when the repo or one of its worktrees is the shown space.
+    const here = s.active || children.some((c) => c.active);
     // A space nobody works in folds itself (until you open it): one line, not a list.
-    const quiet = !s.active && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
+    const quiet = !here && children.length === 0 && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
     const isFolded = folded(`t:${s.id}`, quiet);
     const shown = isFolded ? [] : mine.filter((a) => a.status !== "blocked").map((a) => row(a));
+    const g = gitOf(s.id);
+    const open = isFolded ? [] : children.map(worktreeRow);
+    const closed = !isFolded && here && g?.top && !g.worktree ? worktreeList(t, s, g) : null;
     return v_flex().gap(2)
-      .child(spaceHeader(t, s, isFolded, mine.length, nested, quiet))
-      .when(shown.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(1).children(shown)));
+      .child(spaceHeader(t, s, isFolded, mine.length + children.length, false, quiet))
+      .when(shown.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(1).children(shown)))
+      .when(open.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(2).children(open)))
+      .when(Boolean(closed), (el) => el.child(closed));
   };
   const waitingLane = blocked.length === 0 ? null : v_flex().gap(2)
     .child(h_flex().h(22).px(4).gap(6).items_center()
@@ -218,11 +285,8 @@ export function renderTree(t) {
       .child(div().text_size(11.5).font_medium().text_color(t.blocked).child("Waiting on you"))
       .child(div().flex_1().h(1).bg(`${t.blocked}40`)))
     .children(blocked.map((a) => row(a, { key: "wait", space: a.space_name })));
-  // Worktree spaces hang under their repo's space on a rail, so a task reads as part of it.
-  const blocks = nestWorktrees(spaces(), (id) => gitOf(id)).map(({ space, children }) => v_flex().gap(6)
-    .child(section(space, false))
-    .when(children.length > 0, (el) => el.child(v_flex().ml(20).pl(8).gap(6).border_l(1).border_color(t.border)
-      .children(children.map((c) => section(c, true))))));
+  // Worktree spaces live inside their repo's section as branch rows.
+  const blocks = nestWorktrees(spaces(), (id) => gitOf(id)).map(({ space, children }) => section(space, children));
   setAgentOrder(order);
 
   return v_flex().size_full()

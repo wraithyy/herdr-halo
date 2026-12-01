@@ -175,3 +175,18 @@ export function groupTurns(entries) {
   }
   return turns.reverse();
 }
+
+// `git worktree list --porcelain` -> the linked worktrees with a branch: [{ path, branch }].
+// Leaves out the main checkout, detached or prunable ones, Claude Code's own subagent
+// worktrees (.claude/worktrees, short-lived) and anything under a temp folder.
+export function parseWorktrees(text, mainTop) {
+  const out = [];
+  for (const block of String(text ?? "").split(/\n\s*\n/)) {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+    if (!path || !branch || path === mainTop || /^prunable/m.test(block)) continue;
+    if (/\/\.claude\/worktrees\//.test(path) || /^\/(private\/)?tmp\//.test(path)) continue;
+    out.push({ path, branch });
+  }
+  return out;
+}
