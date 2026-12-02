@@ -16,8 +16,8 @@ with the Catppuccin Mocha palette inline in the layout's `colors` (no theme file
 blur on, own title bar with macOS traffic lights at 18,16.
 
 - **Sidebar** (280 px): brand row (46 px, drags the window): the HALO mark (accent picker),
-  the agent count, a waypoint button (only when the waypoint mod is installed) and `+`
-  (new space). The list starts right under it; with no spaces it says how to add one.
+  the agent count, a waypoint button (only when the waypoint mod is installed), Tidy up and
+  `+` (new space). The list starts right under it; with no spaces it says how to add one.
   - Each space is a heading, not a box: folder glyph (accent when shown) and name in 14 px
     semibold over a hairline (accent for the shown space), its branch only when shown. Its MR
     (`!23` + pipeline glyph) and first port (`:5173 +1`) sit in the heading as small badges.
@@ -27,7 +27,9 @@ blur on, own title bar with macOS traffic lights at 18,16.
       shown), its agents under it;
     - under the shown repo, its worktrees nobody has open (one click opens one) and
       `+ New worktree` (Herdr's worktree dialog); other repos show a `⎇ N` count;
-    - a worktree whose repo has no space stands in for the repo (its name, branch beside).
+    - a worktree whose repo has no space stands in for the repo (its name, branch beside);
+    - a closed worktree whose branch is merged (or whose upstream is gone) says `merged` and
+      gets an × that runs `git worktree remove` (no --force: one with changes stays).
     Git is read again as soon as a space opens or closes.
   - Each agent is one line: its halo, the task, the cache TTL (dim, amber or red when it
     is about to go cold). The halo is a ring around the program's glyph (Claude, Codex, ...):
@@ -100,7 +102,16 @@ blur on, own title bar with macOS traffic lights at 18,16.
     given the prompt;
   - quick reply (`cmd-shift-j`): every waiting agent, its screen tail and an input;
   - repo scripts (`cmd-shift-r`): package.json, Makefile and justfile.
-- A toast fires when a branch pipeline finishes.
+  - tidy up (`cmd-shift-backspace`): merged worktrees nobody has open and quiet spaces
+    (nothing working, waiting or serving, unchanged for 4 hours) come checked; agents idle
+    for 4 hours come unchecked (closing ends the session). Enter tidies.
+- A toast fires when a branch pipeline finishes; a failed one's click starts Claude on it
+  ("Fix with Claude", also in the dev dock while it is failed).
+- The MR menu offers "Review in a worktree" when a space works on that repo: the MR's head
+  is fetched into `review/mr-N` (or `pr-N`), checked out in a worktree and opened as a space
+  with Claude reviewing.
+- The agent dock head shows Compact (sends `/compact`) once context reaches 80 % and the
+  agent is not working.
 
 ## Built from
 

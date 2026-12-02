@@ -5,9 +5,9 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, spaces, panes, shared, setShared, notify } from "herdr";
+import { exec, run, spaces, panes, shared, setShared, notify, settings, home } from "herdr";
 import { MONO, openMenu, prefs, setPrefs, folded, toggleFold } from "./lib.js";
-import { parseRemote, providerOf, pipelineFinished, rollupStatus, loggedInHosts, groupByProject, parseRevParse, pipelinesByRef, parseWorktrees } from "./parse.js";
+import { parseRemote, providerOf, pipelineFinished, rollupStatus, loggedInHosts, groupByProject, parseRevParse, pipelinesByRef, parseWorktrees, doneBranches } from "./parse.js";
 import { openUrl } from "./os.js";
 
 export const GIT_POLL_MS = 60000;
@@ -192,14 +192,52 @@ export async function pollGit() {
   } finally { polling = false; }
 }
 
-// Each repo's linked worktrees, keyed by its main checkout: { "/r/app": [{ path, branch }] }.
+// Each repo's linked worktrees, keyed by its main checkout: { "/r/app": [{ path, branch, done }] }.
+// done: its branch is merged into origin's default branch or its upstream is gone.
 async function worktreesOf(bySpace) {
   const mains = [...new Set(Object.values(bySpace).map((g) => g.main).filter(Boolean))];
   const lists = await Promise.all(mains.map(async (main) => {
-    const r = await run_("git", ["-C", main, "worktree", "list", "--porcelain"]);
-    return [main, r ? parseWorktrees(r.stdout, main) : []];
+    const [r, merged, refs] = await Promise.all([
+      run_("git", ["-C", main, "worktree", "list", "--porcelain"]),
+      run_("git", ["-C", main, "branch", "--merged", "origin/HEAD", "--format=%(refname:short)"]),
+      run_("git", ["-C", main, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads"]),
+    ]);
+    const done = doneBranches(merged?.stdout, refs?.stdout);
+    return [main, r ? parseWorktrees(r.stdout, main).map((w) => ({ ...w, done: done.has(w.branch) })) : []];
   }));
   return Object.fromEntries(lists);
+}
+
+// Review in its own worktree: fetch the MR's head into review/<mr-N|pr-N>, check it out in a
+// worktree next to the others, open it as a space with Claude reviewing. Your own checkout
+// stays as it is. Needs a space on that repo (tg.main).
+export async function reviewInWorktree(tg) {
+  const n = String(tg.id).replace(/\D/g, "");
+  const branch = `review/${tg.github ? "pr" : "mr"}-${n}`;
+  const ref = tg.github ? `pull/${n}/head` : `refs/merge-requests/${n}/head`;
+  const raw = String(settings()?.worktrees?.directory ?? "~/.herdr/worktrees");
+  const base = raw === "~" || raw.startsWith("~/") ? `${home()}${raw.slice(1)}` : raw;
+  const path = `${base}/${tg.main.split("/").pop()}/${branch.replace("/", "-")}`;
+  const fail = (what, r) => notify({ title: `Review worktree: ${what} failed`, body: (r?.stderr || "").trim().slice(0, 200), level: "error", timeout: 12000 });
+  const fetched = await exec("git", ["-C", tg.main, "fetch", "origin", `+${ref}:${branch}`], { timeout: 60000 }).catch(() => null);
+  if (fetched?.code !== 0) return fail("fetch", fetched);
+  // Reuse the worktree when this MR was reviewed before (the fetch above updated its branch).
+  const exists = await exec("git", ["-C", path, "rev-parse", "--git-dir"]).catch(() => null);
+  if (exists?.code !== 0) {
+    const added = await exec("git", ["-C", tg.main, "worktree", "add", path, branch], { timeout: 30000 }).catch(() => null);
+    if (added?.code !== 0) return fail("worktree add", added);
+  }
+  run("space.new", { folder: path, argv: ["claude"], focus: true,
+    task: `Review this merge request and report findings: ${tg.url}. Its branch is checked out here (${branch}).` });
+}
+
+// The task given to Claude for a failed pipeline, and where to start it.
+export function fixPipeline(spaceId) {
+  const g = gitOf(spaceId);
+  if (!g?.pipeline?.url) return;
+  const cli = g.provider === "github" ? "gh run view --log-failed" : "glab ci view / glab ci trace";
+  run("tab.new", { space: spaceId, argv: ["claude"], name: "fix pipeline", focus: true,
+    task: `The pipeline for branch ${g.branch} failed: ${g.pipeline.url}. Find the failing job, read its log (${cli}), find the cause and fix it. Explain before pushing.` });
 }
 
 async function pollGitOnce() {
@@ -228,8 +266,10 @@ async function pollGitOnce() {
     if (pipelineFinished(was, now) && !toasted.has(key)) {
       toasted.add(key);
       const ok = now === "success";
-      notify({ title: `Pipeline ${ok ? "passed" : now}`, body: `${info.repo.split("/").pop()} · ${info.branch}`,
-        level: ok ? "success" : "error", timeout: ok ? 5000 : 15000 });
+      // A failed toast offers the fix: a click starts Claude on it (main.js "fix-pipeline").
+      if (!ok) setShared("halo.failedSpace", id);
+      notify({ title: `Pipeline ${ok ? "passed" : now}`, body: `${info.repo.split("/").pop()} · ${info.branch}${ok ? "" : " · click to fix with Claude"}`,
+        level: ok ? "success" : "error", timeout: ok ? 5000 : 15000, ...(ok ? {} : { action: { name: "halo.fix-pipeline" } }) });
     }
   }
   if (JSON.stringify(next) !== JSON.stringify(before)) setShared("halo.git", next);
@@ -310,7 +350,7 @@ function mrRow(t, mr, key, here) {
     status ? `pipeline ${PIPE_WORD[status] ?? status}` : null].filter(Boolean).join(" · ");
   return h_flex().id(`${key}-${mr.ref}`).h(28).pl(16).pr(6).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(t.hover)).tooltip(tip).on_click(() => openUrl(mr.url))
-    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("mr", { id: mr.id, url: mr.url }); })
+    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("mr", mrTarget(mr)); })
     .child(div().w(6).flex_none().child(mine ? div().size(6).rounded(3).bg(t.accent) : div()))
     .child(div().w(40).flex_none().font_family(MONO).text_size(10).text_color(mine ? t.accent : t.dim).child(mr.id))
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(mr.draft || stale ? t.dim : t.foreground)
@@ -337,6 +377,14 @@ function projectBlock(t, g, key, hideKey, here, host) {
       .when(Boolean(host), (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(host)))
       .child(div().flex_none().w(18).flex().justify_end().font_family(MONO).text_size(10).text_color(t.muted).child(String(g.items.length))))
     .when(!isFolded, (el) => el.children(g.items.map((mr) => mrRow(t, mr, key, current ? here : null))));
+}
+
+// What the MR menu needs, plus the local checkout of its repo (for "Review in a worktree")
+// when some space works on that repo.
+function mrTarget(mr) {
+  const key = projectKey(mr);
+  const local = Object.values(shared("halo.git")?.bySpace ?? {}).find((g) => g.provider && `${g.host}:${g.repo}` === key);
+  return { id: mr.id, url: mr.url, main: local?.main ?? null, github: mr.host === "github.com" };
 }
 
 const chevron = (t, isFolded) => svg(`mods/workspace-chrome/chevron-${isFolded ? "right" : "down"}.svg`).size(9).flex_none().text_color(t.dim);
@@ -403,6 +451,8 @@ export function mrSection(t) {
     return { summary: "offline", body: div().text_size(11.5).text_color(t.dim).child(`${where} didn't answer. On the VPN?`) };
   }
   const status = g.pipeline?.status;
+  // Only when it failed: the one moment the button is worth its place.
+  const fix = status === "failed" ? smallButton(t, "pipe-fix", "Fix with Claude", () => fixPipeline(space.id), true) : null;
   const branchLine = h_flex().gap(7).items_center()
     .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none().text_color(t.dim))
     .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(t.muted).child(g.branch))
@@ -415,7 +465,8 @@ export function mrSection(t) {
       body: v_flex().gap(10).child(branchLine)
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().text_size(12.5).text_color(t.dim).child(`No ${kind} for this branch yet.`))
-          .child(smallButton(t, "mr-create", `Create ${kind}`, () => openUrl(newMrUrl(g)), true))),
+          .when(Boolean(fix), (el) => el.child(fix))
+          .child(smallButton(t, "mr-create", `Create ${kind}`, () => openUrl(newMrUrl(g)), !fix))),
     };
   }
   const merge = MERGE_WORD[g.mr.status] ?? (g.mr.status || "").replace(/_/g, " ");
@@ -430,8 +481,9 @@ export function mrSection(t) {
         .children(facts.map((f, i) => div().text_size(11.5)
           .text_color(i === 0 && MERGE_OK.has(g.mr.status) ? t.done : t.dim).child(i ? `· ${f}` : f))))))
     .child(h_flex().gap(8)
+      .when(Boolean(fix), (el) => el.child(fix))
       .child(smallButton(t, "mr-review", "Review with Claude", () => run("tab.new",
-        { argv: ["claude"], name: `review ${g.mr.id}`, task: `Review this merge request and report findings: ${g.mr.url}` }), true))
+        { argv: ["claude"], name: `review ${g.mr.id}`, task: `Review this merge request and report findings: ${g.mr.url}` }), !fix))
       .child(smallButton(t, "mr-open", `Open in ${where}`, () => openUrl(g.mr.url))));
   return { summary: `${g.mr.id}${status ? ` · ${PIPE_WORD[status] ?? status}` : ""}`, summaryColor: status ? PIPE_COLOR(t, status) : null, body };
 }

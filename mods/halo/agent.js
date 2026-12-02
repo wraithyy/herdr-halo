@@ -4,7 +4,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, run } from "herdr";
+import { agents, run, hc } from "herdr";
 import { MONO, CATS, STATUS_LABEL, label, cacheTtl, tok, ago, clean, folded, toggleFold } from "./lib.js";
 import { halo, clip } from "./tree.js";
 import { groupTurns } from "./parse.js";
@@ -40,7 +40,13 @@ export function agentHeader(t, term) {
     .child(halo(t, a, status?.ctx, 40))
     .child(v_flex().flex_1().min_w(0).gap(4)
       .child(div().text_size(14).font_semibold().text_color(t.foreground).child(where.goal || clean(term.title) || "Agent"))
-      .child(h_flex().flex_wrap().gap(8).children(facts)));
+      .child(h_flex().flex_wrap().gap(8).children(facts)))
+    // Only when the window is nearly full and the agent is free to take a command.
+    .when((status?.ctx ?? 0) >= 80 && a.status !== "working", (el) => el.child(div().id("ctx-compact").flex_none().h(26).px(10)
+      .rounded(6).flex().items_center().cursor_pointer().border(1).border_color(`${t.ansi3}66`).text_size(11.5).text_color(t.ansi3)
+      .hover((s) => s.bg(`${t.ansi3}1a`)).tooltip(`Context ${status.ctx}%: send /compact to this agent`)
+      .on_click(() => hc(["send", "--force", term.address, "--", "/compact"]).catch(() => null))
+      .child("Compact")));
 }
 
 // Your move: what the agent needs from you (where-am-i's "waiting on you") and the next

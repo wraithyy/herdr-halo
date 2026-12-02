@@ -3,9 +3,9 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, terminals, run, setAgentOrder, openOverlay, shared, window } from "herdr";
+import { spaces, agents, terminals, run, exec, notify, setAgentOrder, openOverlay, shared, window } from "herdr";
 import { treePortsBadge } from "./servers.js";
-import { treeGitBadge, gitOf, worktreesOfRepo } from "./git.js";
+import { treeGitBadge, gitOf, worktreesOfRepo, pollGit } from "./git.js";
 import { nestWorktrees } from "./parse.js";
 import { openMenu } from "./lib.js";
 import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, clean, folded, toggleFold } from "./lib.js";
@@ -79,9 +79,11 @@ export function clip(text, max = 72) {
 }
 
 // Hover says what the halo draws, for when the ring alone isn't enough.
-function haloTip(a, title, ctx, ttl, index) {
+function haloTip(a, title, status, ttl, index) {
+  const ctx = status?.ctx;
   const facts = [a.program?.name ?? "agent", STATUS_LABEL[a.status], ctx != null ? `context ${ctx}%` : null,
-    ttl ? `cache ${ttl.text}` : null, index && index <= 9 ? `alt-${index}` : null].filter(Boolean).join(" · ");
+    ttl ? `cache ${ttl.text}` : null, status?.cost != null ? `$${status.cost.toFixed(2)}` : null,
+    index && index <= 9 ? `alt-${index}` : null].filter(Boolean).join(" · ");
   return `${title}\n${facts}`;
 }
 
@@ -104,7 +106,7 @@ function agentRow(t, a, terminal, all, opts = {}) {
     .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(6).py(5).gap(9).items_center().rounded(6).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((st) => st.bg(a.focused ? t.selected : t.hover))
-      .tooltip(haloTip(a, title, status?.ctx, ttl, opts.index))
+      .tooltip(haloTip(a, title, status, ttl, opts.index))
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("agent", { terminal: a.address }); })
       .child(halo(t, a, status?.ctx))
@@ -129,6 +131,13 @@ function closedWorktrees(g) {
 }
 
 const WORKTREES_SHOWN = 3;
+
+// `git worktree remove` without --force: a worktree with changes stays, and says why.
+async function removeWorktree(main, w) {
+  const r = await exec("git", ["-C", main, "worktree", "remove", w.path], { timeout: 30000 }).catch(() => null);
+  if (r?.code !== 0) notify({ title: `Kept ${w.branch}`, body: (r?.stderr || "git worktree remove failed").trim().slice(0, 200), level: "warning", timeout: 10000 });
+  await pollGit().catch(() => null);
+}
 const WORKTREE_DIALOG = { new: { width: 440, height: 260 } };
 
 // Under the shown repo: its worktrees nobody has open, one click opens one as a space
@@ -141,9 +150,21 @@ function worktreeList(t, s, g) {
     .rounded(6).cursor_pointer().hover((st) => st.bg(t.hover)).tooltip(tip).on_click(onClick)
     .child(div().w(24).flex_none().flex().justify_center().child(svg(`mods/workspace-chrome/${glyph}.svg`).size(11).text_color(t.dim)))
     .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(color).child(text));
+  // A merged worktree says so and offers its removal (git refuses when it has changes);
+  // the rest stay plain.
+  const row = (w) => h_flex().gap(2).items_center()
+    .child(div().flex_1().min_w(0).child(line(`wt-${w.path}`, "git-branch", w.branch,
+      `Open ${w.path} as a space${w.done ? " · its branch is merged" : ""}`, () => run("space.new", { folder: w.path, focus: true }),
+      w.done ? t.dim : t.muted)))
+    .when(Boolean(w.done), (el) => el
+      .child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child("merged"))
+      .child(div().id(`wt-rm-${w.path}`).size(22).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer()
+        .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.blocked))
+        .tooltip("Remove this worktree (its branch stays; git refuses if there are uncommitted changes)")
+        .on_click(() => removeWorktree(g.main, w))
+        .child(svg("mods/workspace-chrome/x.svg").size(11))));
   return v_flex().pl(14).gap(0)
-    .children(shown.map((w) => line(`wt-${w.path}`, "git-branch", w.branch, `Open ${w.path} as a space`,
-      () => run("space.new", { folder: w.path, focus: true }))))
+    .children(shown.map(row))
     .when(list.length > WORKTREES_SHOWN, (el) => el.child(div().id(`wt-more-${s.id}`).h(20).pl(44).flex().items_center()
       .cursor_pointer().text_size(10).text_color(t.dim).hover((st) => st.text_color(t.foreground))
       .on_click(() => toggleFold(`wt:${s.id}`, true))
@@ -322,6 +343,8 @@ export function renderBrand(t) {
     .child(div().font_family(MONO).text_size(10).text_color(t.dim).mr(4).child(`${count} agent${count === 1 ? "" : "s"}`))
     .when(Boolean(shared("halo.hasWaypoint")), (el) => el.child(brandButton(t, "space-waypoint", "mods/halo/icons/waypoint.svg",
       "Waypoints (cmd-shift-n) · ctrl+s inside saves the focused folder", () => run("mod.open", { name: "waypoint" }))))
+    .child(brandButton(t, "tidy", "mods/workspace-chrome/archive.svg", "Tidy up: merged worktrees, quiet spaces, idle agents (cmd-shift-backspace)",
+      () => run("mod.open", { name: "halo-tidy" })))
     .child(brandButton(t, "space-new", "mods/workspace-chrome/plus.svg", "New space: a repo, a waypoint or a typed path",
       () => run("mod.open", { name: "halo-space" })));
 }

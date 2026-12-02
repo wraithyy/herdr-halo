@@ -50,6 +50,8 @@ full tour.
    | `cmd-shift-j` | reply to waiting agents |
    | `cmd-shift-r` | run a repo script |
    | `alt-1..9` | jump to an agent, in sidebar order |
+   | `alt-n` / `alt-p` | next / previous agent |
+   | `cmd-shift-backspace` | tidy up (merged worktrees, quiet spaces, idle agents) |
 
    Keep alt-arrows out of your `terminal` section: it outranks `layout:*` sections.
 
@@ -92,7 +94,7 @@ full tour.
 ## Verify
 
 ```sh
-for m in halo halo-space halo-task halo-reply halo-scripts halo-pane halo-menu; do herdr-app check ~/.config/herdr-app/mods/$m; done
+for m in halo halo-space halo-task halo-reply halo-scripts halo-pane halo-menu halo-tidy; do herdr-app check ~/.config/herdr-app/mods/$m; done
 herdr-app status                                   # "errors": [] expected
 python3 -I ~/Development/herdr-halo/mods/halo-reporter/test_report.py
 cd ~/Development/herdr-halo && bun test mods/      # optional

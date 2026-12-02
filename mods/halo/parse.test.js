@@ -159,3 +159,12 @@ test("worktree list keeps linked worktrees with a branch", () => {
   expect(parseWorktrees(text, "/r/app")).toEqual([{ path: "/w/app/fix", branch: "fix/login" }]);
   expect(parseWorktrees("", "/r")).toEqual([]);
 });
+
+import { doneBranches } from "./parse.js";
+
+test("done branches: merged ones and ones whose upstream is gone", () => {
+  const merged = "* main\n  fix/old\n+ wt/merged\n";
+  const refs = "main \nfeat/live [ahead 2]\nfix/squashed [gone]\n";
+  expect([...doneBranches(merged, refs)].sort()).toEqual(["fix/old", "fix/squashed", "main", "wt/merged"]);
+  expect(doneBranches("", "").size).toBe(0);
+});

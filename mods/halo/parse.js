@@ -190,3 +190,16 @@ export function parseWorktrees(text, mainTop) {
   }
   return out;
 }
+
+// Branches whose work is done: merged into the default branch (`git branch --merged`), or
+// whose upstream is gone (`for-each-ref … %(upstream:track)` says "[gone]": the remote
+// branch was deleted, as GitLab and GitHub do after a squash merge). Local knowledge only:
+// it is as fresh as the last `git fetch --prune`.
+export function doneBranches(mergedText, refsText) {
+  const done = new Set(String(mergedText ?? "").split("\n").map((s) => s.replace(/^[*+]?\s*/, "").trim()).filter(Boolean));
+  for (const line of String(refsText ?? "").split("\n")) {
+    const m = /^(\S+)\s+\[gone\]$/.exec(line.trim());
+    if (m) done.add(m[1]);
+  }
+  return done;
+}

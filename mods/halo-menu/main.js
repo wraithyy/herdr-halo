@@ -47,6 +47,8 @@ function mrItems(tg) {
     ["Open", "mods/halo/icons/next.svg", () => openUrl(tg.url)],
     ["Copy link", "file-text", () => copy(tg.url)],
     ["Review with Claude", "square-pen", () => run("tab.new", { argv: ["claude"], name: `review ${tg.id}`, task: `Review this merge request and report findings: ${tg.url}` })],
+    // The work (fetch, worktree add) runs in halo's main mod: this popup closes on the click.
+    ...(tg.main ? [["Review in a worktree", "git-branch", () => { setShared("halo.reviewRequest", tg); run("halo.review-mr"); }]] : []),
   ];
 }
 
@@ -73,13 +75,14 @@ function projectItems(tg) {
 }
 
 // The tab bar's "+": everything that starts something new, with its shortcut.
+// Short labels; the shortcut sits right-aligned (5th field), as menus do.
 function newItems() {
-  const key = isWindows() ? "ctrl" : "cmd";
+  const keys = (mac, other) => (isWindows() ? other : mac);
   return [
-    ["New terminal", "terminal", () => run("tab.new", {})],
-    ["New Claude", "square-pen", () => run("tab.new", { argv: ["claude"], name: "claude", focus: true })],
-    [`New task: worktree + Claude (${key}-shift-t)`, "git-branch", () => run("mod.open", { name: "halo-task" })],
-    ...(shared("halo.hasOpenr") ? [[`Open file or link (${key}-o)`, "mods/halo/icons/openr.svg", () => run("mod.open", { name: "openr" })]] : []),
+    ["Terminal", "terminal", () => run("tab.new", {})],
+    ["Claude", "square-pen", () => run("tab.new", { argv: ["claude"], name: "claude", focus: true })],
+    ["Task in a worktree", "git-branch", () => run("mod.open", { name: "halo-task" }), null, keys("⌘⇧T", "Ctrl+Shift+T")],
+    ...(shared("halo.hasOpenr") ? [["Open file or link", "mods/halo/icons/openr.svg", () => run("mod.open", { name: "openr" }), null, keys("⌘O", "Ctrl+O")]] : []),
   ];
 }
 
@@ -160,11 +163,14 @@ export default class HaloMenu extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .children(items.map(([label, icon, , tone], i) => h_flex().id(`mi-${i}`).h(28).px(9).gap(9).items_center().rounded(6).cursor_pointer()
-        .when(i === this.at, (el) => el.bg(t.selected))
+      // The keyboard row gets the hover look, not the accent: nothing is chosen until you pick.
+      .children(items.map(([label, icon, , tone, hint], i) => h_flex().id(`mi-${i}`).h(28).px(9).gap(9).items_center().rounded(6).cursor_pointer()
+        .when(i === this.at, (el) => el.bg(t.hover))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.pick(items[i]))
-        .child(svg(ICON(icon)).size(13).text_color(tone === "danger" ? t.blocked : tone === "info" ? t.dim : t.muted))
-        .child(div().text_size(12.5).text_color(tone === "danger" ? t.blocked : tone === "info" ? t.muted : t.foreground).child(label))));
+        .child(svg(ICON(icon)).size(13).flex_none().text_color(tone === "danger" ? t.blocked : tone === "info" ? t.dim : t.muted))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5)
+          .text_color(tone === "danger" ? t.blocked : tone === "info" ? t.muted : t.foreground).child(label))
+        .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(hint)))));
   }
 }

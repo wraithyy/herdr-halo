@@ -9,7 +9,7 @@ import { renderTabs } from "./tabs.js";
 import { renderDock } from "./dock.js";
 import { handle as nav } from "./nav.js";
 import { pollServers, POLL_MS } from "./servers.js";
-import { pollGit, GIT_POLL_MS } from "./git.js";
+import { pollGit, GIT_POLL_MS, fixPipeline, reviewInWorktree } from "./git.js";
 import { pollCollie, COLLIE_POLL_MS } from "./collie.js";
 
 // The accent from halo's picker (a hover preview first, then the kept one) over the
@@ -20,6 +20,10 @@ const withAccent = (t) => {
 };
 
 const COMMANDS = {
+  // From the failed-pipeline toast: Claude on it, in that space.
+  "fix-pipeline": () => { const id = shared("halo.failedSpace"); if (id) fixPipeline(id); },
+  // From the MR menu (halo-menu hands the MR over in shared state).
+  "review-mr": async () => { const tg = shared("halo.reviewRequest"); if (tg?.main) await reviewInWorktree(tg); },
   "toggle-panel": () => setPrefs({ panel: !prefs().panel }),
   "toggle-agents": () => setPrefs({ agents: !prefs().agents }),
 };

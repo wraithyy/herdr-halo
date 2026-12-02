@@ -40,6 +40,7 @@ function menuItemCount(kind, target) {
   if (kind === "collie") return 4;
   if (kind === "project") return 1;
   if (kind === "accent") return 4;
+  if (kind === "mr") return 3 + Boolean(target.main);
   if (kind === "new") return 3 + Boolean(shared("halo.hasOpenr"));
   return 3;
 }

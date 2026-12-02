@@ -52,12 +52,14 @@ export function treePortsBadge(t, spaceId) {
   const list = serversOf(spaceId);
   if (!list.length) return null;
   const first = list[0];
-  return div().id(`port-${spaceId}`).flex_none().h(20).px(5).rounded(4).flex().items_center().cursor_pointer()
-    .font_family(MONO).text_size(10).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.ansi2))
+  // A running server is state worth seeing from afar: a green dot and the port on a green tint.
+  return h_flex().id(`port-${spaceId}`).flex_none().h(20).px(6).gap(5).rounded(4).items_center().cursor_pointer()
+    .bg(`${t.ansi2}17`).font_family(MONO).text_size(10).text_color(t.ansi2).hover((s) => s.bg(`${t.ansi2}2e`))
     .tooltip(`${list.map((l) => `:${l.port} ${l.cmd}`).join(" · ")} · click opens :${first.port}`)
     .on_click(() => openUrl(first.port))
     .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("port", first); })
-    .child(list.length > 1 ? `:${first.port} +${list.length - 1}` : `:${first.port}`);
+    .child(div().size(6).rounded(3).bg(t.ansi2))
+    .child(div().child(list.length > 1 ? `:${first.port} +${list.length - 1}` : `:${first.port}`));
 }
 
 const iconButton = (t, id, icon, tip, color, onClick) => div().id(id).size(22).rounded(6).flex().items_center().justify_center()
