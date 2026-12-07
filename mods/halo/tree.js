@@ -104,8 +104,9 @@ function agentRow(t, a, terminal, all, opts = {}) {
   const title = where?.goal || task(a, terminal);
   return v_flex().when(Boolean(opts.stale), (el) => el.opacity(0.5))
     .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(6).py(5).gap(9).items_center().rounded(6).cursor_pointer()
+      .when(a.status === "blocked" && !a.focused, (el) => el.bg(`${t.blocked}14`))
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((st) => st.bg(a.focused ? t.selected : t.hover))
+      .hover((st) => st.bg(a.focused ? t.selected : a.status === "blocked" ? `${t.blocked}24` : t.hover))
       .tooltip(haloTip(a, title, status, ttl, opts.index))
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("agent", { terminal: a.address }); })
@@ -265,7 +266,7 @@ export function renderTree(t) {
   // name on one row (accent while shown), its agents under it.
   const worktreeRow = (c) => {
     const g = gitOf(c.id);
-    const agentsHere = sorted(c.id).filter((a) => a.status !== "blocked").map((a) => row(a));
+    const agentsHere = sorted(c.id).map((a) => row(a));
     const badges = [treeGitBadge(t, c.id), treePortsBadge(t, c.id)].filter(Boolean);
     return v_flex().gap(1)
       .child(h_flex().gap(2).items_center()
@@ -291,7 +292,8 @@ export function renderTree(t) {
     const quiet = !here && children.length === 0 && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
     // Folded, but you are in one of its worktrees: open it anyway, or the shown space would hide.
     const isFolded = folded(`t:${s.id}`, quiet) && !children.some((c) => c.active);
-    const shown = isFolded ? [] : mine.filter((a) => a.status !== "blocked").map((a) => row(a));
+    // Waiting agents stay here too: the lane on top is a shortcut, not their new home.
+    const shown = isFolded ? [] : mine.map((a) => row(a));
     const g = gitOf(s.id);
     const open = isFolded ? [] : children.map(worktreeRow);
     const closed = !isFolded && here && g?.top && !g.worktree ? worktreeList(t, s, g) : null;
@@ -301,11 +303,14 @@ export function renderTree(t) {
       .when(open.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(2).children(open)))
       .when(Boolean(closed), (el) => el.child(closed));
   };
-  const waitingLane = blocked.length === 0 ? null : v_flex().gap(2)
-    .child(h_flex().h(22).px(4).gap(6).items_center()
-      .child(div().size(6).rounded(3).bg(t.blocked))
-      .child(div().text_size(11.5).font_medium().text_color(t.blocked).child("Waiting on you"))
-      .child(div().flex_1().h(1).bg(`${t.blocked}40`)))
+  // The one block in the sidebar allowed to be loud: an amber panel on top, its agents
+  // repeated from their spaces (where they stay, tinted).
+  const waitingLane = blocked.length === 0 ? null : v_flex().gap(2).p(4).rounded(10)
+    .bg(`${t.blocked}0d`).border(1).border_color(`${t.blocked}4d`)
+    .child(h_flex().h(22).px(6).gap(6).items_center()
+      .child(div().size(6).rounded(3).bg(t.blocked).loop("opacity", { from: 0.4, to: 1, period: 1500 }))
+      .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.blocked).child("Waiting on you"))
+      .child(div().font_family(MONO).text_size(10).text_color(t.blocked).child(String(blocked.length))))
     .children(blocked.map((a) => row(a, { key: "wait", space: a.space_name })));
   // Worktree spaces live inside their repo's section as branch rows.
   const blocks = nestWorktrees(spaces(), (id) => gitOf(id)).map(({ space, children }) => section(space, children));

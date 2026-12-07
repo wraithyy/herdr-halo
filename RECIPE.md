@@ -36,7 +36,8 @@ blur on, own title bar with macOS traffic lights at 18,16.
     the arc is the context used, the color its status; a satellite orbits it while it works,
     a second halo pulses while it waits. Only a waiting agent gets a second line (its
     question, amber). Running subagents follow, one dim line each. Hover tells the rest.
-  - Agents waiting on you lead the list under "Waiting on you", with their space. A space
+  - Agents waiting on you also lead the list in an amber "Waiting on you" panel (with their
+    space and a count); they stay in their own space too, tinted amber. A space
     where everyone idles folds itself; an agent idle for an hour fades. `alt-1..9` jumps
     to the agents in this order.
   - Footer: Usage, two small rings (5h and 7d) with their % and reset countdowns, and session cost.
