@@ -25,8 +25,9 @@ blur on, own title bar with macOS traffic lights at 18,16.
   - Worktrees belong to their repo, never a space of their own:
     - an open one is a branch row inside the repo (branch glyph and name, accent while
       shown), its agents under it;
-    - under the shown repo, its worktrees nobody has open (one click opens one) and
-      `+ New worktree` (Herdr's worktree dialog); other repos show a `⎇ N` count;
+    - every repo's heading has a `⎇ N` badge (N: worktrees nobody has open); a click on it
+      lists them (one click opens one) with `+ New worktree` (Herdr's worktree dialog).
+      Selecting a space never unfolds anything by itself, so the list doesn't jump;
     - a worktree whose repo has no space stands in for the repo (its name, branch beside);
     - a closed worktree whose branch is merged (or whose upstream is gone) says `merged` and
       gets an × that runs `git worktree remove` (no --force: one with changes stays).
@@ -37,8 +38,10 @@ blur on, own title bar with macOS traffic lights at 18,16.
     a second halo pulses while it waits. Only a waiting agent gets a second line (its
     question, amber). Running subagents follow, one dim line each. Hover tells the rest.
   - Agents waiting on you also lead the list in an amber "Waiting on you" panel (with their
-    space and a count); they stay in their own space too, tinted amber. A space
-    where everyone idles folds itself; an agent idle for an hour fades. `alt-1..9` jumps
+    space and a count); they stay in their own space too, tinted amber. An agent that
+    finished while you were away (done) is tinted green with its next step ("→ …"); an idle
+    one stays bright while its prompt cache is warm and fades once it is cold (no cache: after
+    an hour). A space where every agent went cold folds itself. `alt-1..9` jumps
     to the agents in this order.
   - Footer: Usage, two small rings (5h and 7d) with their % and reset countdowns, and session cost.
 - **Tab bar** (40 px, drags the window), from left:

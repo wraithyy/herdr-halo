@@ -97,25 +97,34 @@ function agentRow(t, a, terminal, all, opts = {}) {
   const allSubs = subagents(terminal, all);
   const subs = allSubs.slice(0, SUBAGENTS_SHOWN);
   const ask = a.status === "blocked" ? where?.waiting || clean(terminal?.report?.msg) || "needs your answer" : null;
-  const live = a.focused || a.status === "blocked" || a.status === "working";
+  const done = a.status === "done";
+  const cold = Boolean(opts.cold);
+  // Bright while there is something to do or to pick up; muted only once it went cold.
+  const live = a.focused || a.status === "blocked" || a.status === "working" || done;
+  const bright = !cold || a.focused;
+  // Finished while you were away: say what comes next, so you can carry on from here.
+  const next = done ? where?.next || where?.waiting || null : null;
   // A healthy cache stays dim; it takes color only when it is about to go cold.
   const ttlColor = !ttl || ttl.color === t.done ? t.dim : ttl.color;
   const indent = 39; // under the task, past the halo
   const title = where?.goal || task(a, terminal);
-  return v_flex().when(Boolean(opts.stale), (el) => el.opacity(0.5))
+  const tint = a.status === "blocked" ? t.blocked : done ? t.done : null;
+  return v_flex().when(cold && !a.focused, (el) => el.opacity(0.5))
     .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(6).py(5).gap(9).items_center().rounded(6).cursor_pointer()
-      .when(a.status === "blocked" && !a.focused, (el) => el.bg(`${t.blocked}14`))
+      .when(Boolean(tint) && !a.focused, (el) => el.bg(`${tint}14`))
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((st) => st.bg(a.focused ? t.selected : a.status === "blocked" ? `${t.blocked}24` : t.hover))
+      .hover((st) => st.bg(a.focused ? t.selected : tint ? `${tint}24` : t.hover))
       .tooltip(haloTip(a, title, status, ttl, opts.index))
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("agent", { terminal: a.address }); })
-      .child(halo(t, a, status?.ctx))
+      // An idle ring with a warm cache stays readable; it fades with the cache.
+      .child(halo(t, a.status === "idle" && !cold ? { ...a, color: t.muted } : a, status?.ctx))
       .child(v_flex().flex_1().min_w(0).gap(1)
         // Two wrapped lines at most (clipped at a word): the gist, not the first three words.
         .child(div().text_size(12.5).when(live, (el) => el.font_medium())
-          .text_color(live ? t.foreground : t.muted).child(clip(title)))
+          .text_color(bright ? t.foreground : t.muted).child(clip(title)))
         .when(Boolean(ask), (el) => el.child(div().truncate().text_size(11.5).text_color(t.blocked).child(ask)))
+        .when(Boolean(next), (el) => el.child(div().truncate().text_size(11.5).text_color(t.done).child(`→ ${next}`)))
         .when(Boolean(opts.space), (el) => el.child(div().truncate().font_family(MONO).text_size(10).text_color(t.dim).child(opts.space))))
       .when(Boolean(ttl) && !opts.space, (el) => el.child(div().flex_none().self_start().pt(3).font_family(MONO).text_size(10).text_color(ttlColor).child(ttl.text))))
     .children(subs.map((sub) => h_flex().pl(indent).pr(6).h(20).gap(6).items_center()
@@ -205,13 +214,16 @@ function spaceHeader(t, s, isFolded, count, nested, foldDefault) {
     .when(isFolded && count > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(10).text_color(t.dim).child(`${count}`))
       .when(s.status != null && s.status !== "idle", (e) => e.child(dot(t, s.status, 6))));
   // Badges sit beside the row, not in it: a click on one must not also switch space.
-  const wtCount = !s.active && g && !isWorktree ? closedWorktrees(g).length : 0;
-  const wtBadge = wtCount === 0 ? null : h_flex().id(`wt-count-${s.id}`).flex_none().h(20).px(5).gap(3).items_center().rounded(4)
-    .cursor_pointer().hover((st) => st.bg(t.hover))
-    .tooltip(`${wtCount} worktree${wtCount === 1 ? "" : "s"} not open · open the space to list them`)
-    .on_click(() => run("space.select", { id: s.id }))
-    .child(svg("mods/workspace-chrome/git-branch.svg").size(10).text_color(t.dim))
-    .child(div().font_family(MONO).text_size(10).text_color(t.dim).child(String(wtCount)));
+  // The worktree list opens from this badge only, never because the space became the shown
+  // one: a list that appeared on click pushed everything below it down.
+  const wtCount = g?.top && !isWorktree ? closedWorktrees(g).length : 0;
+  const wtOpen = !folded(`wtl:${s.id}`, true);
+  const wtBadge = !g?.top || isWorktree ? null : h_flex().id(`wt-count-${s.id}`).flex_none().h(20).px(5).gap(3).items_center().rounded(4)
+    .cursor_pointer().when(wtOpen, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+    .tooltip(wtOpen ? "Hide worktrees" : wtCount ? `${wtCount} worktree${wtCount === 1 ? "" : "s"} not open · show them` : "Worktrees: make a new one")
+    .on_click(() => toggleFold(`wtl:${s.id}`, true))
+    .child(svg("mods/workspace-chrome/git-branch.svg").size(10).text_color(wtOpen ? t.foreground : t.dim))
+    .when(wtCount > 0, (el) => el.child(div().font_family(MONO).text_size(10).text_color(wtOpen ? t.foreground : t.dim).child(String(wtCount))));
   const badges = [wtBadge, treeGitBadge(t, s.id), treePortsBadge(t, s.id)].filter(Boolean);
   return v_flex()
     .child(h_flex().gap(2).items_center().child(fold).child(row).children(badges))
@@ -257,10 +269,17 @@ export function renderTree(t) {
   const order = blocked.map((a) => a.address);
   const tabOf = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
   // Idle for an hour (nothing changed in its tab): faded, it is history, not work.
-  const stale = (a) => a.status === "idle" && !a.focused && Date.now() - (tabOf.get(a.tab)?.changed_at ?? Date.now()) > 3600000;
+  // Cold: idle and its prompt cache has expired (picking it up again costs a full rebuild).
+  // Agents without a cache (not Claude) count as cold after an hour without a change.
+  const cold = (a) => {
+    if (a.status !== "idle") return false;
+    const ttl = a.app === "claude-code" ? cacheTtl(label(byAddress.get(a.address), "halo.status"), t) : null;
+    if (ttl) return ttl.left <= 0;
+    return Date.now() - (tabOf.get(a.tab)?.changed_at ?? Date.now()) > 3600000;
+  };
   const row = (a, opts = {}) => {
     if (!order.includes(a.address)) order.push(a.address);
-    return agentRow(t, a, byAddress.get(a.address), all, { ...opts, index: order.indexOf(a.address) + 1, stale: stale(a) });
+    return agentRow(t, a, byAddress.get(a.address), all, { ...opts, index: order.indexOf(a.address) + 1, cold: cold(a) });
   };
   // An open worktree is a branch inside its repo, not a space of its own: a branch glyph and
   // name on one row (accent while shown), its agents under it.
@@ -286,17 +305,17 @@ export function renderTree(t) {
 
   const section = (s, children = []) => {
     const mine = sorted(s.id);
-    // Shown when the repo or one of its worktrees is the shown space.
-    const here = s.active || children.some((c) => c.active);
-    // A space nobody works in folds itself (until you open it): one line, not a list.
-    const quiet = !here && children.length === 0 && mine.length > 0 && mine.every((a) => a.status === "idle" && !a.focused);
+    // A space where everyone went cold folds itself (until you open it): one line, not a list.
+    // Only once every agent in it went cold: a warm one is still worth picking up.
+    // Selecting the space alone doesn't unfold it (that shifted the list under the click).
+    const quiet = children.length === 0 && mine.length > 0 && mine.every((a) => cold(a) && !a.focused);
     // Folded, but you are in one of its worktrees: open it anyway, or the shown space would hide.
     const isFolded = folded(`t:${s.id}`, quiet) && !children.some((c) => c.active);
     // Waiting agents stay here too: the lane on top is a shortcut, not their new home.
     const shown = isFolded ? [] : mine.map((a) => row(a));
     const g = gitOf(s.id);
     const open = isFolded ? [] : children.map(worktreeRow);
-    const closed = !isFolded && here && g?.top && !g.worktree ? worktreeList(t, s, g) : null;
+    const closed = !isFolded && g?.top && !g.worktree && !folded(`wtl:${s.id}`, true) ? worktreeList(t, s, g) : null;
     return v_flex().gap(2)
       .child(spaceHeader(t, s, isFolded, mine.length + children.length, false, quiet))
       .when(shown.length > 0, (el) => el.child(v_flex().pl(14).pt(2).gap(1).children(shown)))
