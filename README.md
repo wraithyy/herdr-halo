@@ -16,7 +16,48 @@ full tour.
   - `glab` and/or `gh`, logged in, for the GIT group;
   - `just`;
   - `bun` (only to run the tests);
-  - [herdr-waypoint](https://github.com/wraithyy/herdr-waypoint) for saved folders.
+  - [herdr-waypoint](https://github.com/wraithyy/herdr-waypoint) for saved folders
+    (the waypoint button in the sidebar, `cmd-shift-n`);
+  - [herdr-openr](https://github.com/wraithyy/herdr-openr) to open a file or link from a
+    pane (the `+` menu, pane headers, the agent menu, `cmd-o`).
+
+  Halo shows their buttons only when they are installed.
+
+## Install with an agent
+
+Paste this into Claude Code (or another coding agent) on the machine where Herdr runs. It
+follows the manual steps below and asks before each optional plugin and before it touches
+your Claude Code settings.
+
+```text
+Install the herdr-halo layout for the Herdr desktop app from
+https://github.com/wraithyy/herdr-halo, following its README "Install" section.
+
+1. Check the requirements from the README (herdr-app and hc on PATH, python3, git, the
+   JetBrainsMono Nerd Font). Report what is missing and stop if Herdr itself is missing.
+2. Clone the repo to ~/Development/herdr-halo (ask me for another folder if that exists and
+   is not this repo). Link layouts/halo.json and every folder in mods/ into
+   ~/.config/herdr-app (on Windows copy them instead). Never overwrite an existing file or
+   folder of the same name: tell me and skip it.
+3. Merge the "layout:halo" section of keys.json (keys.windows.json on Windows) into
+   ~/.config/herdr-app/keys.json. Keep everything already there; if a key is taken, ask me.
+4. Ask me, one at a time, whether to also install each optional plugin:
+   - herdr-waypoint (https://github.com/wraithyy/herdr-waypoint): saved folders;
+   - herdr-openr (https://github.com/wraithyy/herdr-openr): open a file or link from a pane.
+   For each one I accept: clone it next to herdr-halo, link its herdr-app-mod/mods/<name>
+   folder into ~/.config/herdr-app/mods/<name> (copy on Windows), and merge its
+   herdr-app-mod/keys.json into ~/.config/herdr-app/keys.json the same careful way.
+5. Show me the hooks and the statusline change from README steps 3 and 4 as a diff of
+   ~/.claude/settings.json and apply it only after I say yes. If I already have a
+   statusline command, add the halo part to it instead of replacing it.
+6. Verify: run `herdr-app check` on every linked mod, `herdr-app status` (expect
+   "errors": []) and `python3 -I mods/halo-reporter/test_report.py`. Then touch the links
+   (touch -h) so Herdr reloads them, and tell me to switch with
+   `herdr-app do layout.switch '{"name":"halo"}'`.
+
+Do not use sudo, do not edit anything outside ~/.config/herdr-app, ~/.claude/settings.json
+and the folders you cloned, and do not change any repo you cloned.
+```
 
 ## Install
 
@@ -37,6 +78,15 @@ full tour.
 
    ```sh
    touch -h ~/.config/herdr-app/layouts/halo.json ~/.config/herdr-app/mods/halo*
+   ```
+
+   Optional plugins, the same way (each ships its keys in `herdr-app-mod/keys.json`):
+
+   ```sh
+   for p in waypoint openr; do
+     git clone https://github.com/wraithyy/herdr-$p ~/Development/herdr-$p
+     ln -s ~/Development/herdr-$p/herdr-app-mod/mods/$p ~/.config/herdr-app/mods/$p
+   done
    ```
 
 2. Keys: merge the `layout:halo` section of [keys.json](keys.json) into
