@@ -28,3 +28,23 @@ test("name matches rank before path matches", () => {
   expect(score(sweet, "acme")).toBe(3);
   expect(score(sweet, "zzz")).toBe(null);
 });
+
+import { splitPath, dirRows, tilde } from "./rank.js";
+
+test("typed paths split into the folder to list and the name typed so far", () => {
+  expect(splitPath("/h/Dev")).toEqual({ dir: "/h/", frag: "Dev" });
+  expect(splitPath("/h/Development/")).toEqual({ dir: "/h/Development/", frag: "" });
+  expect(splitPath("/")).toEqual({ dir: "/", frag: "" });
+  expect(tilde("/h/x", "/h")).toBe("~/x");
+  expect(tilde("/hx", "/h")).toBe("/hx");
+});
+
+test("subfolders complete like a shell: prefix, then contains, then fuzzy; hidden on a dot", () => {
+  const names = ["notes", "Development", ".config", "dev-tools", "Desktop"];
+  const rows = dirRows(names, new Set(["dev-tools"]), "/h/", "dev", "/h");
+  expect(rows.map((r) => [r.name, r.kind])).toEqual([["Development", "dir"], ["dev-tools", "repo"]]);
+  expect(rows[0].label).toBe("~/Development");
+  expect(dirRows(names, new Set(), "/h/", "", "/h").map((r) => r.name)).toEqual(["notes", "Development", "dev-tools", "Desktop"]);
+  expect(dirRows(names, new Set(), "/h/", ".c", "/h").map((r) => r.name)).toEqual([".config"]);
+  expect(dirRows(names, new Set(), "/h/", "dsk", "/h").map((r) => r.name)).toEqual(["Desktop"]);
+});

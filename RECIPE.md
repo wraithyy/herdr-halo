@@ -101,7 +101,11 @@ blur on, own title bar with macOS traffic lights at 18,16.
 - **Docks**: the agent dock shows by itself for a focused agent. The dev dock is toggled by
   hand and works without Claude.
 - **Dialogs** (popups):
-  - new space: waypoints, repos under the usual code folders, or a typed path;
+  - new space: waypoints and repos under the usual code folders, fuzzy-filtered; a typed path
+    (`~/`, `/`) completes like a shell: the folder's subfolders (repos marked) filtered by
+    what you typed, Tab goes into the selected one (also from a repo or waypoint), Enter opens.
+    Clicking a plain folder goes into it (double-click opens); a repo or waypoint opens on
+    click; the › at the end of every row goes into it;
   - new task (`cmd-shift-t`): a git worktree `task/<slug>` and a new space with Claude
     given the prompt;
   - quick reply (`cmd-shift-j`): every waiting agent, its screen tail and an input;
