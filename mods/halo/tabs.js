@@ -23,13 +23,13 @@ function icon(t, program, active) {
   return program.tint ? svg(program.icon).size(13).text_color(active ? t.foreground : t.muted) : image(program.icon).w(13).h(13);
 }
 
-function pill(t, tab, all, agentTab, spaceId) {
+function pill(view, t, tab, all, agentTab, spaceId) {
   const p = lead(tab.id, all);
   // Agent titles are whole sentences; the tab takes the first words, the tooltip the rest.
   const full = agentTab ? clean(p?.title) || "agent" : tab.named ? tab.name : p?.program?.name ?? `term ${tab.index}`;
   const name = agentTab ? clip(full, 26) : full;
   const agent = agentTab ? agents().find((a) => a.tab === tab.id) : null;
-  return h_flex().id(`tab-${tab.id}`).h(26).px(10).gap(7).items_center().rounded(6).cursor_pointer().max_w(220)
+  return h_flex().id(`tab-${tab.id}`).h(26).pl(10).pr(5).gap(7).items_center().rounded(6).cursor_pointer().max_w(220)
     .border(1).border_color(tab.active ? t.input : "#00000000")
     .when(tab.active, (el) => el.bg(t.selected))
     .hover((s) => s.bg(t.hover))
@@ -37,10 +37,21 @@ function pill(t, tab, all, agentTab, spaceId) {
     .on_click(() => run("tab.select", { id: tab.id }))
     // Herdr's own tab menu (rename, new tab, close), as the shipped tab bar opens it.
     .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 100, props: { tab: "tab", target: { id: tab.id, space: spaceId } } }); })
+    .on_hover((on, cx) => {
+      if (on) view.hoverTab = tab.id;
+      else if (view.hoverTab === tab.id) view.hoverTab = null;
+      cx.notify();
+    })
     .when(name !== full, (el) => el.tooltip(full))
     .child(agent ? halo(t, agent, label(terminalOf(agent.address), "halo.status")?.ctx, 16, null)
       : agentTab ? dot(t, "idle", 6) : icon(t, p?.program, tab.active))
-    .child(div().min_w(0).truncate().text_size(12.5).text_color(tab.active ? t.foreground : t.muted).child(name));
+    .child(div().min_w(0).truncate().text_size(12.5).text_color(tab.active ? t.foreground : t.muted).child(name))
+    // The slot is always there, only hidden, so hovering does not shift the tab's width.
+    .child(div().id(`tab-close-${tab.id}`).size(16).flex_none().rounded(4).flex().items_center().justify_center()
+      .cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close tab")
+      .when(view.hoverTab !== tab.id, (el) => el.invisible())
+      .on_mouse_down("left", stop).on_click(() => run("tab.close", { id: tab.id }))
+      .child(svg("mods/workspace-chrome/x.svg").size(10)));
 }
 
 // The shown space as a heading, not a tab: no plate or border (tabs have those), two
@@ -152,7 +163,7 @@ export function renderTabs(view, t) {
       .child(`${waiting} waiting`)))
     .when(Boolean(space), (el) => el.child(spaceBadge(t, space)).child(div().w(2)))
     .child(h_flex().id("halo-tabs").flex_shrink(1).min_w(0).gap(4).overflow_x_scroll()
-      .children(tabs.map((tab) => pill(t, tab, all, isAgent(tab), space?.id))))
+      .children(tabs.map((tab) => pill(view, t, tab, all, isAgent(tab), space?.id))))
     // "+" sits right after the tabs, where a new one appears; one menu for everything new.
     .child(button(t, "new-menu", "plus", "New terminal, Claude, task…", () => openMenu("new", {})))
     .child(div().flex_1())

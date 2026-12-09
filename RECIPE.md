@@ -48,7 +48,8 @@ blur on, own title bar with macOS traffic lights at 18,16.
   - an amber `! N WAITING` chip when agents wait;
   - the space as a heading: folder (or branch) glyph in accent, name over its branch, closed
     by a divider, so it never reads as a tab;
-  - tab pills (agent tabs with a small halo and the title's first words, hideable);
+  - tab pills (agent tabs with a small halo and the title's first words, hideable); a close
+    `×` shows on hover, in a slot kept reserved so the pill never changes width;
   - `+` right after the tabs (menu: new terminal, new Claude, new task, openr);
   - on the right: the Agent / Dev / Files / Diff switch (one "on" look for all), Collie as a
     phone icon with a status dot (green: phone live, amber: an agent waits), agent tabs,
