@@ -69,7 +69,7 @@ export function attribute(listeners, parents, owners) {
       owner = owners.get(pid) ?? null;
       pid = parents.get(pid);
     }
-    if (owner?.space) (bySpace[owner.space] ??= []).push({ ...l, terminal: owner.terminal });
+    if (owner?.space) (bySpace[owner.space] ??= []).push({ ...l, terminal: owner.terminal, cwd: owner.cwd ?? null });
     // Started from a Herdr terminal without a space label: ours, just unplaced; not "foreign".
     else if (!owner && DEV_PORTS.has(l.port)) foreign.push(l);
   }

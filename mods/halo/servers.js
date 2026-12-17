@@ -16,7 +16,7 @@ function owners() {
   for (const t of terminals()) {
     // Remote terminals ("machine/t7") carry remote pids; mixing them in would mis-attribute local ones.
     if (t.state !== "live" || t.address.includes("/")) continue;
-    const owner = { terminal: t.address, space: t.labels?.["herdr.space"] ?? null };
+    const owner = { terminal: t.address, space: t.labels?.["herdr.space"] ?? null, cwd: t.cwd ?? null };
     if (t.pid) map.set(t.pid, owner);
     if (t.foreground?.pid) map.set(t.foreground.pid, owner);
   }
@@ -67,19 +67,27 @@ const iconButton = (t, id, icon, tip, color, onClick) => div().id(id).size(22).r
   .child(svg(icon).size(12));
 
 function serverRow(t, l, { canStop }) {
-  return h_flex().id(`srv-${l.pid}-${l.port}`).h(28).gap(10).items_center()
+  // The shown space's servers on a faint green plate; the rest in muted text.
+  const ink = l.current === false ? t.muted : t.foreground;
+  return h_flex().id(`srv-${l.pid}-${l.port}`).h(28).px(6).gap(10).items_center().rounded(4)
+    .when(Boolean(l.current), (el) => el.bg(`${t.ansi2}14`))
     .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("port", l); })
-    .child(div().w(52).flex_none().font_family(MONO).text_size(12.5).text_color(t.foreground).child(`:${l.port}`))
-    .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(l.cmd))
+    .child(div().w(52).flex_none().font_family(MONO).text_size(12.5).text_color(l.current ? t.ansi2 : ink).child(`:${l.port}`))
+    .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(ink).child(l.cmd))
+    // The folder its terminal is in names the project (a space can run several, a monorepo's
+    // apps); without one, the space it runs in.
+    .when(Boolean(l.cwd || l.space), (el) => el.child(div().id(`srv-cwd-${l.pid}-${l.port}`).max_w(140).truncate()
+      .text_size(11.5).text_color(l.current ? t.foreground : t.dim).tooltip([l.space, l.cwd].filter(Boolean).join(" · "))
+      .child(l.cwd?.split(/[\\/]/).filter(Boolean).pop() || l.space)))
     .child(div().font_family(MONO).text_size(10).text_color(t.dim).child(l.terminal ?? `pid ${l.pid}`))
     .child(iconButton(t, `open-${l.pid}-${l.port}`, "mods/halo/icons/next.svg", `Open http://localhost:${l.port}`, t.accent, () => openUrl(l.port)))
     .when(canStop, (el) => el.child(iconButton(t, `stop-${l.pid}-${l.port}`, "mods/workspace-chrome/x.svg", `Stop ${l.cmd} (${stopHint()} pid ${l.pid})`, t.blocked, () => stop(l))));
 }
 
-// DEV › SERVERS for the shown space.
+// DEV › SERVERS in every space, the shown space's first.
 export function serversSection(t) {
-  const space = spaces().find((s) => s.active);
-  const list = space ? serversOf(space.id) : [];
+  const ordered = [...spaces()].sort((a, b) => Number(b.active) - Number(a.active));
+  const list = ordered.flatMap((s) => serversOf(s.id).map((l) => ({ ...l, space: s.name, current: s.active })));
   if (!list.length) return null;
   return {
     summary: list.map((l) => `:${l.port}`).join(" "),

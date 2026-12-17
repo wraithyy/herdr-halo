@@ -36,7 +36,7 @@ test("the Windows snapshot (PowerShell, IPv4 and IPv6 per socket) parses the sam
 
 test("a server is owned by the space of the terminal up its parent chain", () => {
   const parents = parseParents("  900   850\n  850   800\n  800     1\n  950     1\n  707     1\n");
-  const owners = new Map([[800, { terminal: "t5", space: "spA" }]]);
+  const owners = new Map([[800, { terminal: "t5", space: "spA", cwd: "/src/shop/apps/web" }]]);
   const listeners = [
     { pid: 900, cmd: "node", port: 5173 },
     { pid: 950, cmd: "next-server", port: 3000 },
@@ -44,7 +44,7 @@ test("a server is owned by the space of the terminal up its parent chain", () =>
     { pid: 900, cmd: "2.1.331", port: 59255 },
   ];
   expect(attribute(listeners, parents, owners)).toEqual({
-    bySpace: { spA: [{ pid: 900, cmd: "node", port: 5173, terminal: "t5" }] },
+    bySpace: { spA: [{ pid: 900, cmd: "node", port: 5173, terminal: "t5", cwd: "/src/shop/apps/web" }] },
     foreign: [{ pid: 950, cmd: "next-server", port: 3000 }],
   });
 });

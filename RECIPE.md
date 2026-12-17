@@ -3,7 +3,7 @@
 A dark, sci-fi agent console for Herdr on macOS: a blurred translucent window, a tree of
 spaces as cards with their Claude Code agents (goal, status, context, prompt-cache TTL),
 an agent dock with the session's brief, context split, activity and cache, and a dev dock
-with the branch's merge request, review queue and the space's dev servers. Each pane wears a
+with the branch's merge request, review queue and every space's dev servers. Each pane wears a
 HUD strip that shows when its agent is processing, waiting on you, or idle.
 
 ![Halo](preview.png)
@@ -77,7 +77,8 @@ blur on, own title bar with macOS traffic lights at 18,16.
     (untouched for a month: dimmed). The shown
     space's project comes first, tinted and marked `this space`; its branch's MR says
     `this branch`.
-  - DEV: this space's SERVERS, and OTHER APPS on dev ports with a warning.
+  - DEV: SERVERS of every space (the shown one first; each row names its project, the folder
+    its terminal is in), and OTHER APPS on dev ports with a warning.
 
 ## How it behaves
 
