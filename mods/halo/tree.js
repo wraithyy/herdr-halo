@@ -10,8 +10,6 @@ import { nestWorktrees } from "./parse.js";
 import { openMenu } from "./lib.js";
 import { MONO, STATUS_LABEL, label, task, cacheTtl, latestStatus, quotaColor, dur, clean, folded, toggleFold } from "./lib.js";
 
-const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-
 export function dot(t, status, size = 7) {
   const color = t[status] ?? t.dim;
   const base = div().size(size).rounded(size / 2).flex_none();
@@ -110,10 +108,14 @@ function agentRow(t, a, terminal, all, opts = {}) {
   const title = where?.goal || task(a, terminal);
   const tint = a.status === "blocked" ? t.blocked : done ? t.done : null;
   return v_flex().when(cold && !a.focused, (el) => el.opacity(0.5))
-    .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(6).py(5).gap(9).items_center().rounded(6).cursor_pointer()
+    .child(h_flex().id(`${opts.key ?? "ag"}-${a.address}`).px(4.5).py(3.5).gap(9).items_center().rounded(7).cursor_pointer()
       .when(Boolean(tint) && !a.focused, (el) => el.bg(`${tint}14`))
-      .when(a.focused, (el) => el.bg(t.selected))
-      .hover((st) => st.bg(a.focused ? t.selected : tint ? `${tint}24` : t.hover))
+      // The one you are looking at: a raised card, neutral fill, accent border (status tints are
+      // fills, so an outline doesn't read as one). The border is always there (transparent unless focused)
+      // so focusing a row shifts nothing.
+      .border(1.5).border_color(a.focused ? `${t.accent}99` : `${t.accent}00`)
+      .when(a.focused, (el) => el.bg(`${t.foreground}17`).ml(-6))
+      .hover((st) => st.bg(a.focused ? `${t.foreground}17` : tint ? `${tint}24` : t.hover))
       .tooltip(haloTip(a, title, status, ttl, opts.index))
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu("agent", { terminal: a.address }); })
@@ -261,8 +263,6 @@ export function renderTree(t) {
   const list = agents();
   const all = terminals();
   const byAddress = new Map(all.map((x) => [x.address, x]));
-  const sorted = (spaceId) => list.filter((a) => a.space === spaceId)
-    .sort((a, b) => (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0) || (b.seq ?? 0) - (a.seq ?? 0));
 
   // Agents waiting on you lead the list (and the alt-N numbers), whatever space they're in.
   const blocked = list.filter((a) => a.status === "blocked");
@@ -277,6 +277,10 @@ export function renderTree(t) {
     if (ttl) return ttl.left <= 0;
     return Date.now() - (tabOf.get(a.tab)?.changed_at ?? Date.now()) > 3600000;
   };
+  // Fixed tab/pane order (agents() gives it); only cold ones sink to the end.
+  // Not seq: it bumps on every status change and reshuffles rows under the cursor.
+  const sorted = (spaceId) => list.filter((a) => a.space === spaceId)
+    .sort((a, b) => Number(cold(a)) - Number(cold(b)));
   const row = (a, opts = {}) => {
     if (!order.includes(a.address)) order.push(a.address);
     return agentRow(t, a, byAddress.get(a.address), all, { ...opts, index: order.indexOf(a.address) + 1, cold: cold(a) });
